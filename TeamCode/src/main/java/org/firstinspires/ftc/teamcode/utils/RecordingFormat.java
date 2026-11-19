@@ -12,9 +12,11 @@ public final class RecordingFormat {
                     + "APressed,BPressed,VelX,VelY,AngularVelocity,"
                     + "FieldCentric,AimingAtTarget,AimingAtBlue,"
                     + "IntakePower,TransferPower,AimPipeline,PoseReset";
-    public static final String HEADER = LEGACY_HEADER + ",WaitForAprilTag";
+    public static final String WAIT_HEADER = LEGACY_HEADER + ",WaitForAprilTag";
+    public static final String HEADER = WAIT_HEADER + ",ShooterEnabled,ShooterTargetVelocity";
     public static final int LEGACY_COLUMN_COUNT = 25;
-    public static final int COLUMN_COUNT = 26;
+    public static final int WAIT_COLUMN_COUNT = 26;
+    public static final int COLUMN_COUNT = 28;
     public static final int MODE_MANUAL = 0;
     public static final int MODE_FOLLOWING_PATH = 1;
     public static final int MODE_HOLDING_POSE = 2;
@@ -30,7 +32,8 @@ public final class RecordingFormat {
     }
 
     public static void validateRow(String[] values, int expectedColumns) {
-        if ((expectedColumns != COLUMN_COUNT && expectedColumns != LEGACY_COLUMN_COUNT)
+        if ((expectedColumns != COLUMN_COUNT && expectedColumns != WAIT_COLUMN_COUNT
+                && expectedColumns != LEGACY_COLUMN_COUNT)
                 || values.length != expectedColumns) {
             throw new NumberFormatException("Expected " + expectedColumns + " columns, got " + values.length);
         }
@@ -46,9 +49,19 @@ public final class RecordingFormat {
                 || pipeline < 0 || pipeline > 9) {
             throw new NumberFormatException("Invalid time, voltage, mechanism power, or pipeline");
         }
-        if (expectedColumns == COLUMN_COUNT
+        if (expectedColumns >= WAIT_COLUMN_COUNT
                 && !"0".equals(values[25]) && !"1".equals(values[25])) {
             throw new NumberFormatException("WaitForAprilTag must be 0 or 1");
+        }
+        if (expectedColumns == COLUMN_COUNT) {
+            if (!"0".equals(values[26]) && !"1".equals(values[26])) {
+                throw new NumberFormatException("ShooterEnabled must be 0 or 1");
+            }
+            double velocity = Double.parseDouble(values[27]);
+            if (("1".equals(values[26]) && velocity <= 0)
+                    || ("0".equals(values[26]) && velocity != 0)) {
+                throw new NumberFormatException("Shooter velocity must be positive when enabled and zero when disabled");
+            }
         }
     }
 

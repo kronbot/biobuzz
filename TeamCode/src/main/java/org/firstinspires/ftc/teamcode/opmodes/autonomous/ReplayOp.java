@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.util.Range;
 import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.KronBot;
+import org.firstinspires.ftc.teamcode.mechanisms.ShooterController;
 import com.qualcomm.hardware.lynx.LynxModule;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.PoseStorage;
@@ -147,6 +148,7 @@ public abstract class ReplayOp extends LinearOpMode {
                     filteredVelocityErrorY = 0;
                     filteredOmegaError = 0;
                 }
+                applyShooterFrame(robot.shooter, next, timeline.isWaiting());
                 if (timeline.isWaiting()) {
                     robot.drive.stopAiming();
                     robot.drive.stop();
@@ -163,9 +165,12 @@ public abstract class ReplayOp extends LinearOpMode {
                 // A full follower update can apply centripetal correction even with zero input.
                 // Only update localization while the drivetrain is stopped.
                 robot.follower.updatePose();
+                robot.shooter.observeDistance(robot.drive.getSelectedAimDistanceCm());
+                robot.shooter.update();
                 boolean tagDetected = robot.vision.hasFreshAprilTag(waitPipeline);
                 wallTime = replayTimer.seconds();
                 boolean resumed = timeline.finishWait(wallTime, tagDetected);
+                robot.shooter.telemetry(telemetry);
                 telemetry.addData("Replay", resumed ? "RESUMING" : "WAITING FOR APRILTAG");
                 telemetry.addData("Time", "%.2f / %.2f s", timeline.elapsed(wallTime), replayDuration);
                 telemetry.addData("AprilTag wait point", timeline.waitPointCount());
@@ -294,6 +299,7 @@ public abstract class ReplayOp extends LinearOpMode {
                 commandStrafe /= translationMagnitude;
             }
 
+            robot.shooter.setTargetVelocity(interpolateShooterVelocity(a, b, interpolation));
             robot.intake.setPower(a.intakePower);
             robot.transfer.setPower(a.transferPower);
             robot.follower.setTeleOpDrive(
@@ -313,6 +319,7 @@ public abstract class ReplayOp extends LinearOpMode {
             telemetry.addData("Drive frame", fieldCentric ? "Field centric" : "Robot centric");
             telemetry.addData("Target lock", targetLockName(a));
             telemetry.addData("Pose reset", a.poseReset);
+            robot.shooter.telemetry(telemetry);
             telemetry.addData("Intake / transfer", "%.2f / %.2f", a.intakePower, a.transferPower);
             telemetry.addData("Position error", "%.2f in", positionError);
             telemetry.addData("Mean error", "%.2f in", meanPositionError / ticks);
@@ -331,6 +338,17 @@ public abstract class ReplayOp extends LinearOpMode {
             if (frameIndex == frames.size() - 1 && now >= replayDuration) break;
             idle();
         }
+    }
+
+    static void applyShooterFrame(ShooterController shooter, RobotFrame frame, boolean waiting) {
+        // A marker's commands execute only after its wait. Earlier transitions must not be skipped.
+        if (!waiting) shooter.setTargetVelocity(frame.shooterTargetVelocity);
+    }
+
+    static double interpolateShooterVelocity(RobotFrame a, RobotFrame b, double amount) {
+        if (!a.shooterEnabled) return 0;
+        if (!b.shooterEnabled || b.poseReset || b.waitForAprilTag) return a.shooterTargetVelocity;
+        return lerp(a.shooterTargetVelocity, b.shooterTargetVelocity, amount);
     }
 
     static int waitPipeline(RobotFrame frame) {
@@ -362,6 +380,8 @@ public abstract class ReplayOp extends LinearOpMode {
             int expectedColumns;
             if (RecordingFormat.HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.COLUMN_COUNT;
+            } else if (RecordingFormat.WAIT_HEADER.equals(header)) {
+                expectedColumns = RecordingFormat.WAIT_COLUMN_COUNT;
             } else if (RecordingFormat.LEGACY_HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.LEGACY_COLUMN_COUNT;
             } else {
@@ -551,6 +571,8 @@ public abstract class ReplayOp extends LinearOpMode {
         final int aimPipeline;
         final boolean poseReset;
         final boolean waitForAprilTag;
+        final boolean shooterEnabled;
+        final double shooterTargetVelocity;
 
         RobotFrame(String[] values) {
             RecordingFormat.validateRow(values, values.length);
@@ -579,7 +601,9 @@ public abstract class ReplayOp extends LinearOpMode {
             transferPower = Double.parseDouble(values[22]);
             aimPipeline = Integer.parseInt(values[23]);
             poseReset = parseBoolean(values[24]);
-            waitForAprilTag = values.length == RecordingFormat.COLUMN_COUNT && "1".equals(values[25]);
+            waitForAprilTag = values.length >= RecordingFormat.WAIT_COLUMN_COUNT && "1".equals(values[25]);
+            shooterEnabled = values.length == RecordingFormat.COLUMN_COUNT && "1".equals(values[26]);
+            shooterTargetVelocity = shooterEnabled ? Double.parseDouble(values[27]) : 0;
         }
 
         DriveCommand feedforward() {

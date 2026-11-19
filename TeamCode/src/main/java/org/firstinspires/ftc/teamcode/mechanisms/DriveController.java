@@ -284,6 +284,13 @@ public final class DriveController implements Mechanism {
         hasLastAimError = false;
     }
 
+    public double getSelectedAimDistanceCm() {
+        if (robot.follower == null || !loadSelectedAimTarget()) return Double.NaN;
+        Pose pose = robot.follower.getPose();
+        if (!Double.isFinite(pose.getX()) || !Double.isFinite(pose.getY())) return Double.NaN;
+        return Math.hypot(targetX - pose.getX(), targetY - pose.getY()) * 2.54;
+    }
+
     public boolean isUsingFirstAimTarget() {
         return robot.follower.getPose().getY() < 72.0;
     }

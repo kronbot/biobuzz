@@ -46,6 +46,7 @@ Triangle schimbă referința de condus, L2 peste 50% ține autoaim-ul activ,
 R1/L1 țin intake-ul înainte/invers, iar eliberarea bumperelor îl oprește.
 Transferul urmează bumperele numai când este montat și activat.
 L3 resetează poziția; evenimentul este înregistrat și reprodus.
+X pornește shooter-ul, O îl oprește; viteza este ajustată automat după distanță.
 
 ### R3: punct de așteptare AprilTag în replay
 
@@ -56,7 +57,9 @@ scrise. Menținerea apăsată produce un singur punct; eliberează și apasă di
 pentru alt punct. Marchează înaintea comenzilor care trebuie să aștepte coșul.
 
 În replay, fiecare marcaj oprește deplasarea, rotația, autoaim-ul, intake-ul și
-transferul înaintea executării comenzilor cadrului marcat. Odometria și camera
+transferul înaintea executării comenzilor cadrului marcat. Shooter-ul păstrează
+viteza comandată înaintea marcajului; comenzile sale din cadrul marcat se aplică
+după reluare. Un marcaj inițial nu pornește shooter-ul înainte de reluare. Odometria și camera
 continuă să fie actualizate. Follower-ul este oprit pe durata pauzei, pentru ca
 nici corecțiile sale să nu comande motoarele; roțile sunt puse în modul BRAKE.
 
@@ -82,9 +85,10 @@ Telemetria afișează pipeline-ul, durata și rezultatul `TAG DETECTED` sau `TIM
 ### Adaptări față de FTC_TestRobot
 
 Primele 21 de coloane urmează formatul referinței. `AimingAtBlue` identifică
-alianța recorderului; comenzile A/B sunt păstrate ca date, fără să adauge funcții
-care nu există în TeleOp-ul Biobuzz. Sunt adăugate cinci coloane:
-`IntakePower,TransferPower,AimPipeline,PoseReset,WaitForAprilTag`.
+alianța recorderului; coloanele istorice A/B păstrează apăsările X/O, dar replay-ul
+folosește câmpurile explicite ale shooter-ului, fără reinterpretarea fișierelor vechi.
+Sunt adăugate șapte coloane:
+`IntakePower,TransferPower,AimPipeline,PoseReset,WaitForAprilTag,ShooterEnabled,ShooterTargetVelocity`.
 `WaitForAprilTag` este `1` numai în cadrul apăsării R3, altfel `0`.
 
 Replay-ul folosește aceeași interpolare și aceiași coeficienți inițiali P/D din
@@ -98,11 +102,11 @@ montat. Când îl montezi, configurează numele `transfer` și activează opțiu
 oprit din configurația codului.
 
 Fișierele vechi de 18 coloane din implementarea anterioară trebuie reînregistrate;
-nu sunt interpretate ca noul format de 26 de coloane. Și traseele de 21 de coloane
+nu sunt interpretate ca noul format de 28 de coloane. Și traseele de 21 de coloane
 din FTC_TestRobot trebuie reînregistrate pentru mecanismele Biobuzz.
-Fișierele Biobuzz existente de 25 de coloane rămân compatibile: replay-ul le
-citește fără puncte de așteptare. Antetul și lățimea rândurilor trebuie să corespundă
-aceluiași format; recorderul scrie întotdeauna 26 de coloane.
+Fișierele Biobuzz de 25 și 26 de coloane rămân compatibile, cu shooter-ul oprit.
+Cele de 25 de coloane nu au puncte de așteptare. Antetul și lățimea rândurilor
+trebuie să corespundă aceluiași format; recorderul scrie întotdeauna 28 de coloane.
 
 Recorderul verifică rândul înainte de scriere; o valoare nevalidă de la senzori
 oprește înregistrarea cu `FAILED`, păstrând cadrele deja scrise. Replay-ul poate
@@ -135,6 +139,73 @@ relansarea când apare tag-ul corect, continuarea după 3 secunde fără tag și
 în timpul așteptării. Verifică și alegerea ambelor coșuri, cu și fără L2 activ în
 înregistrare. Precizia pe teren se verifică pe robot; compilarea și testele JVM
 nu pot confirma odometria sau alunecarea.
+
+## Shooter: viteză PIDF și calibrare
+
+Configurează un motor separat de tipul corect în FTC, numit `shooter`, cu encoderul
+conectat. Shooter-ul folosește `RUN_USING_ENCODER` și `setVelocity()` în **ticks/s**.
+Bucla PIDF rulează pe hub: eroarea de viteză cere accelerare la pornire și corecție
+atunci când o minge încetinește roata. Performanța depinde de motor, alimentare și
+reglaj; nu este garantată de simpla activare a modului cu encoder.
+
+**X pornește și memorează starea**, fără menținerea butonului. **O oprește** și are
+prioritate față de X. STOP, finalul replay-ului și erorile opresc comanda motorului.
+La oprire motorul este în `FLOAT`: roata continuă să se învârtă din inerție.
+Alimentarea mingilor prin intake/transfer rămâne comandată de bumpere.
+
+### Cele trei puncte din Constants
+
+| Distanță | Viteză țintă |
+| --- | --- |
+| `SHOOTER_DISTANCE_1_CM = 100` | `SHOOTER_VELOCITY_1 = 0` |
+| `SHOOTER_DISTANCE_2_CM = 200` | `SHOOTER_VELOCITY_2 = 0` |
+| `SHOOTER_DISTANCE_3_CM = 300` | `SHOOTER_VELOCITY_3 = 0` |
+
+Valorile zero sunt intenționat necalibrate: shooter-ul nu pornește până când toate
+cele trei viteze sunt finite și pozitive, iar distanțele finite, nenegative și strict
+crescătoare. Completează viteze potrivite motorului și transmisiei, apoi ajustează
+fiecare punct prin probe la distanța respectivă. Sunt ticks ai encoderului motorului,
+nu rotații ale roții. Conversia din RPM ale motorului este
+`ticks/s = RPM × ticks_per_motor_revolution / 60`; pentru RPM ale roții trebuie
+inclus și raportul transmisiei.
+
+Distanța este cea plană de la poziția robotului la coșul selectat automat după Y,
+folosind coordonatele alianței și conversia inch × 2,54. Funcționează și fără L2.
+Între puncte se interpolează liniar. De exemplu, dacă setezi 1000 ticks/s la 100 cm
+și 1500 ticks/s la 200 cm, la 150 cm comanda devine 1250 ticks/s. Sub/peste capetele
+tabelului se folosește viteza primului/ultimului punct. Aceste numere sunt exemple,
+nu valori calibrate pentru robot.
+
+O poziție/țintă invalidă sau o calibrare invalidă anulează pornirea. După remediere,
+apasă din nou X. Telemetria afișează cauza, distanța, viteza cerută/măsurată, eroarea
+și puterea; aceleași date sunt înregistrate prin PsiKit în TeleOp/Recorder.
+
+### Reglarea PIDF
+
+Inițial, `SHOOTER_CUSTOM_PIDF_ENABLED = false` păstrează coeficienții impliciți ai
+motorului configurat în FTC. Pentru reglaj personalizat, completează
+`SHOOTER_KP`, `SHOOTER_KI`, `SHOOTER_KD`, `SHOOTER_KF` cu valori finite,
+nenegative și activează opțiunea **înainte de INIT**. Coeficienții sunt aplicați la
+INIT; modificarea lor cere STOP și un nou INIT. Zerourile inițiale nu reprezintă
+un reglaj personalizat funcțional.
+
+Verifică întâi sensul motorului și citirea encoderului. Reglează F pentru apropierea
+de viteza cerută în regim stabil, apoi P pentru recuperare fără oscilații; adaugă
+I/D numai dacă măsurătorile justifică acest lucru. Verifică timpul de accelerare,
+viteza stabilă, recuperarea după lansări și comportamentul la tensiuni diferite.
+
+### Shooter în recorder/replay
+
+`ShooterEnabled` este strict 0/1. `ShooterTargetVelocity` este pozitiv și finit când
+este pornit, zero când este oprit. Pornirea/oprirea forțează înregistrarea imediată;
+actualizările de viteză după distanță folosesc intervalul normal de 20 ms.
+
+Replay-ul folosește viteza comandată înregistrată, independent de calibrarea curentă
+a distanțelor. PIDF-ul curent menține acea viteză; nu se reproduce puterea variabilă
+și nu se aplică suplimentar compensarea de tensiune a transmisiei robotului.
+Viteza se interpolează numai între două cadre pornite, fără a anticipa pornirea,
+oprirea, resetarea poziției sau un marcaj R3. În pauzele R3, hub-ul continuă PIDF-ul
+la viteza anterioară; intake-ul și transferul sunt oprite.
 
 ## TeamCode Module
 

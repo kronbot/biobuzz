@@ -120,6 +120,8 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         updateAimPipeline();
         robot.drive.runManual(controls);
         robot.update();
+        robot.shooter.handleButtons(controls.cross.justPressed(), controls.circle.isPressed(),
+                robot.drive.getSelectedAimDistanceCm());
         onRobotUpdated();
         logPsiKit();
         addDriverTelemetry();
@@ -220,6 +222,14 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         Logger.recordOutput("Vision/SeesTag", LimelightController.seesArpilTag());
         Logger.recordOutput("Intake/On", robot.intake.isOn());
         Logger.recordOutput("Transfer/On", robot.transfer.isOn());
+        Logger.recordOutput("Shooter/On", robot.shooter.isOn());
+        Logger.recordOutput("Shooter/Status", robot.shooter.getStatus());
+        Logger.recordOutput("Shooter/DistanceCm", robot.shooter.getDistanceCm());
+        Logger.recordOutput("Shooter/TargetVelocity", robot.shooter.getTargetVelocity());
+        Logger.recordOutput("Shooter/MeasuredVelocity", robot.shooter.getMeasuredVelocity());
+        Logger.recordOutput("Shooter/VelocityError",
+                robot.shooter.getTargetVelocity() - robot.shooter.getMeasuredVelocity());
+        Logger.recordOutput("Shooter/Power", robot.shooter.getPower());
     }
 
     private void addInitTelemetry() {
@@ -236,6 +246,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         if (!robot.drive.isSelectedAimTargetConfigured()) {
             telemetry.addLine("WARNING: enter this alliance's basket coordinates in Constants");
         }
+        robot.shooter.telemetry(telemetry);
         onRobotLoop();
         telemetry.update();
     }
@@ -251,6 +262,8 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
     private void addDriverTelemetry() {
         telemetry.addData("Alliance", allianceName);
         robot.drive.telemetry(telemetry);
+        robot.shooter.telemetry(telemetry);
+        telemetry.addLine("X: start shooter | O: stop shooter (wheel coasts)");
         robot.intake.telemetry(telemetry);
         robot.transfer.telemetry(telemetry);
         robot.vision.telemetry(telemetry);

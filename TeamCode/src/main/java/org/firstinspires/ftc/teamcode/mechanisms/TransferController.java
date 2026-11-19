@@ -14,12 +14,6 @@ public class TransferController implements Mechanism {
     private boolean on;
 
     public void initialize(HardwareMap hardwareMap) {
-        // KronBot is reused between OpModes; discard the previous session's hardware handle.
-        transferMotor = null;
-        on = false;
-        if (!Constants.TRANSFER_ENABLED) {
-            return;
-        }
         transferMotor = hardwareMap.get(DcMotorEx.class, "transfer");
         transferMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         turnOff();
