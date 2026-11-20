@@ -40,7 +40,22 @@ public class LimelightControllerTest {
         assertFalse(LimelightController.isFreshAprilTagResult(result, 3));
     }
 
-    @Test public void uninitializedCameraCannotReleaseAWait() {
+    @Test public void uninitializedCameraCannotReportTagPresent() {
         assertFalse(new LimelightController().hasFreshAprilTag(3));
+    }
+
+    @Test public void distinguishesFreshAbsenceFromUnavailableCameraData() throws Exception {
+        assertEquals(LimelightController.AprilTagStatus.ABSENT,
+                LimelightController.classifyAprilTagResult(
+                        new FakeResult(false, 3, false, 10), 3).status);
+        assertEquals(LimelightController.AprilTagStatus.ABSENT,
+                LimelightController.classifyAprilTagResult(
+                        new FakeResult(true, 3, false, 10), 3).status);
+        assertEquals(LimelightController.AprilTagStatus.UNAVAILABLE,
+                LimelightController.classifyAprilTagResult(
+                        new FakeResult(false, 3, false, 101), 3).status);
+        assertEquals(LimelightController.AprilTagStatus.UNAVAILABLE,
+                LimelightController.classifyAprilTagResult(
+                        new FakeResult(false, 4, false, 10), 3).status);
     }
 }

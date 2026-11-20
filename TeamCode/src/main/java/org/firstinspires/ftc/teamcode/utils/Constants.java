@@ -44,7 +44,7 @@ public final class Constants {
     public static double INTAKE_POWER = 1;
     // The transfer is not installed on the current robot. Sampled at each INIT.
     // Enable only after adding a DcMotorEx named "transfer" to the active configuration.
-    public static boolean TRANSFER_ENABLED = false;
+    public static boolean TRANSFER_ENABLED = true;
     public static double TRANSFER_POWER = 1;
 
     public static final int LIMELIGHT_RED_1_PIPELINE = 1;

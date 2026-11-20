@@ -13,6 +13,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.nio.file.Files;
 
 public class ReplayOpTest {
@@ -22,6 +23,20 @@ public class ReplayOpTest {
         return time + ",0.2,0.2,0.2,0.2,9,9,1.5708,13,0.4,-0.2,0.1,0,0,0,10,0,0,1,0,"
                 + (blue ? 1 : 0) + "," + intake + "," + transfer + ","
                 + (blue ? 3 : 1) + "," + (reset ? 1 : 0) + ",0";
+    }
+
+    private String checkpoint(String row, int checkpointId) {
+        return row.substring(0, row.lastIndexOf(',') + 1) + checkpointId;
+    }
+
+    private ReplayOp.RobotFrame checkpointFrame(
+            double time, int checkpointId, double x, double y, double heading) {
+        String[] values = checkpoint(
+                row(time, true, 0, 0, false), checkpointId).split(",");
+        values[5] = Double.toString(x);
+        values[6] = Double.toString(y);
+        values[7] = Double.toString(heading);
+        return new ReplayOp.RobotFrame(values);
     }
 
     private File write(String header, String... rows) throws IOException {
@@ -170,36 +185,36 @@ public class ReplayOpTest {
         assertTrue(frame.fieldCentric);
     }
 
-    @Test public void readsLegacy25ColumnRecordingWithoutWaitMarkers() throws Exception {
+    @Test public void readsLegacy25ColumnRecordingWithoutCheckpoints() throws Exception {
         String first = row(0, true, 0, 0, false);
         String second = row(0.02, true, -1, 0, true);
         File file = write(RecordingFormat.LEGACY_HEADER,
                 first.substring(0, first.lastIndexOf(',')),
                 second.substring(0, second.lastIndexOf(',')));
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
-        assertFalse(frames.get(0).waitForAprilTag);
-        assertFalse(frames.get(1).waitForAprilTag);
+        assertEquals(0, frames.get(0).checkpointId);
+        assertEquals(0, frames.get(1).checkpointId);
         assertTrue(frames.get(1).poseReset);
         assertEquals(-1, frames.get(1).intakePower, 0);
     }
 
-    @Test public void loadsMultipleWaitMarkersAlongsideMechanismCommands() throws Exception {
+    @Test public void loadsAutomaticallyNumberedCheckpointsAlongsideMechanismCommands() throws Exception {
         String first = row(0, true, 1, 0, false);
         String last = row(0.04, true, -1, 0, false);
         File file = write(RecordingFormat.HEADER,
-                first.substring(0, first.length() - 1) + "1",
+                checkpoint(first, 1),
                 row(0.02, true, 0, 0, false),
-                last.substring(0, last.length() - 1) + "1");
+                checkpoint(last, 2));
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
-        assertTrue(frames.get(0).waitForAprilTag);
-        assertFalse(frames.get(1).waitForAprilTag);
-        assertTrue(frames.get(2).waitForAprilTag);
+        assertEquals(1, frames.get(0).checkpointId);
+        assertEquals(0, frames.get(1).checkpointId);
+        assertEquals(2, frames.get(2).checkpointId);
         assertEquals(1, frames.get(0).intakePower, 0);
         assertEquals(-1, frames.get(2).intakePower, 0);
     }
 
-    @Test public void rejectsInvalidWaitMarkersBeforeRecordingAndInsideReplay() throws Exception {
-        for (String flag : new String[]{"-1", "2", "0.5", "1.0", "true", "", "NaN"}) {
+    @Test public void rejectsInvalidCheckpointIdsBeforeRecordingAndInsideReplay() throws Exception {
+        for (String flag : new String[]{"-1", "0.5", "1.0", "true", "", "NaN"}) {
             String[] values = row(0.02, true, 0, 0, false).split(",", -1);
             values[25] = flag;
             assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values));
@@ -207,6 +222,27 @@ public class ReplayOpTest {
                     String.join(",", values), row(0.04, true, 0, 0, false));
             assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
         }
+    }
+
+    @Test public void rejectsSkippedOrRepeatedCheckpointIds() throws Exception {
+        for (int invalidSecond : new int[]{1, 3}) {
+            File file = write(RecordingFormat.HEADER,
+                    checkpoint(row(0, true, 0, 0, false), 1),
+                    checkpoint(row(0.02, true, 0, 0, false), invalidSecond),
+                    row(0.04, true, 0, 0, false));
+            assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
+        }
+    }
+
+    @Test public void convertsProofOfConceptWaitMarkersIntoNumberedCheckpoints() throws Exception {
+        File file = write(RecordingFormat.WAIT_HEADER,
+                checkpoint(row(0, true, 0, 0, false), 1),
+                row(0.02, true, 0, 0, false),
+                checkpoint(row(0.04, true, 0, 0, false), 1));
+        List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
+        assertEquals(1, frames.get(0).checkpointId);
+        assertEquals(0, frames.get(1).checkpointId);
+        assertEquals(2, frames.get(2).checkpointId);
     }
 
     @Test public void requiresRowWidthToMatchHeader() throws Exception {
@@ -228,5 +264,34 @@ public class ReplayOpTest {
                 assertEquals(expected, ReplayOp.waitPipeline(new ReplayOp.RobotFrame(values)));
             }
         }
+    }
+
+    @Test public void derivesReturnCyclesAndForwardSwitchFromCheckpointGeometry() {
+        ReplayOp.CheckpointPlan plan = new ReplayOp.CheckpointPlan(Arrays.asList(
+                checkpointFrame(1, 1, 20, 40, 1.5),
+                checkpointFrame(5, 2, 21, 40.5, 1.52),
+                checkpointFrame(9, 3, 19.5, 39.5, 1.48),
+                checkpointFrame(12, 4, 120, 90, -1.5)));
+
+        assertEquals(4, plan.checkpointCount());
+        assertFalse(plan.nextLeavesCurrentPosition(0));
+        assertTrue(plan.nextLeavesCurrentPosition(2));
+
+        ReplayOp.CheckpointSegment earlySwitch = plan.findNextSwitch(0);
+        assertEquals(3, earlySwitch.startId);
+        assertEquals(4, earlySwitch.endId);
+
+        ReplayOp.CheckpointSegment repeat = plan.findLatestReturnCycle(2);
+        assertEquals(2, repeat.startId);
+        assertEquals(3, repeat.endId);
+    }
+
+    @Test public void doesNotDeriveUnsafeSegmentsFromIncompatibleCheckpointPoses() {
+        ReplayOp.CheckpointPlan plan = new ReplayOp.CheckpointPlan(Arrays.asList(
+                checkpointFrame(1, 1, 20, 40, 1.5),
+                checkpointFrame(5, 2, 30, 40, 1.5),
+                checkpointFrame(9, 3, 40, 40, 1.5)));
+        assertNull(plan.findLatestReturnCycle(2));
+        assertNull(plan.findNextSwitch(2));
     }
 }

@@ -47,62 +47,68 @@ R1/L1 țin intake-ul înainte/invers, iar eliberarea bumperelor îl oprește.
 Transferul urmează bumperele numai când este montat și activat.
 L3 resetează poziția; evenimentul este înregistrat și reprodus.
 
-### R3: punct de așteptare AprilTag în replay
+### R3: checkpoint-uri numerotate și segmente adaptive
 
-În recorder, apasă R3 în locul din traseu unde autonomia trebuie să aștepte
-confirmarea coșului. **În recorder conduci în continuare:** R3 salvează imediat
-un marcaj și golește bufferul CSV. `AprilTag wait points` arată numărul marcajelor
-scrise. Menținerea apăsată produce un singur punct; eliberează și apasă din nou
-pentru alt punct. Marchează înaintea comenzilor care trebuie să aștepte coșul.
+În recorder, R3 scrie automat checkpoint-urile `1, 2, 3...`. Menținerea butonului
+apăsat produce un singur checkpoint. Pune checkpoint-urile în pozițiile de tragere,
+**după ce tragerea/ciclul s-a terminat și imediat înainte de plecare**. Astfel,
+checkpoint-ul este punctul de decizie dintre încă un ciclu și trecerea pe partea
+opusă. Pozițiile repetate de pe aceeași parte trebuie înregistrate la maximum
+câțiva inch și câteva grade una de alta.
 
-În replay, fiecare marcaj oprește deplasarea, rotația, autoaim-ul, intake-ul și
-transferul înaintea executării comenzilor cadrului marcat. Odometria și camera
-continuă să fie actualizate. Follower-ul este oprit pe durata pauzei, pentru ca
-nici corecțiile sale să nu comande motoarele; roțile sunt puse în modul BRAKE.
+La încărcare, replay-ul transformă intervalele dintre checkpoint-uri în segmente
+copil ale aceluiași CSV. Nu există nume sau număr fix de checkpoint-uri:
 
-Pipeline-ul este ales după alianța înregistrării și Y-ul înregistrat la marcaj:
-primul coș pentru `Y < 72`, al doilea pentru `Y >= 72`. Alegerea nu depinde de
-activarea L2 sau de pipeline-ul rămas de la ultima utilizare a autoaim-ului.
-Pipeline-urile trebuie configurate în Limelight pentru tag-urile coșurilor potrivite;
-codul nu filtrează suplimentar după ID.
+- un segment care începe și se termină în aceeași poziție este un ciclu repetabil;
+- primul segment viitor compatibil care termină în altă poziție este trecerea spre
+  cealaltă parte;
+- porțiunea de la început până la checkpoint-ul 1 și porțiunea după ultimul
+  checkpoint rămân liniare.
 
-Robotul continuă la primul rezultat valid care conține AprilTag, aparține
-pipeline-ului ales și are vechime între 0 și 100 ms. Un tag deja vizibil este
-suficient; nu trebuie să dispară și să reapară. Cache-ul temporar de autoaim nu
-poate debloca așteptarea. Dacă nu apare o detecție acceptată în **3 secunde**,
-replay-ul continuă oricum, inclusiv comenzile de mecanisme înregistrate după R3.
-Nu este adăugată o comandă nouă de tragere sau o condiție de aliniere.
+La fiecare checkpoint, robotul oprește drivetrain-ul și mecanismele, selectează
+pipeline-ul după alianță și Y-ul checkpoint-ului și eșantionează camera timp de
+maximum 0,6 s. Două cadre proaspete cu tag înseamnă `PRESENT`, iar trei cadre
+proaspete fără tag înseamnă `ABSENT`. Lipsa totală a unor cadre proaspete este
+`UNAVAILABLE`, caz în care se urmează ordinea originală a înregistrării.
 
-Timpul traseului rămâne suspendat: un marcaj la secunda 5 urmat de o așteptare
-de 3 secunde reia înregistrarea de la secunda 5, după aproximativ 8 secunde reale.
-Fiecare marcaj are propriul timeout. Marcajele sunt procesate în ordine, inclusiv
-la început/final și când o iterație întârzie. STOP întrerupe așteptarea fără reluare.
-Telemetria afișează pipeline-ul, durata și rezultatul `TAG DETECTED` sau `TIMEOUT`.
+Dacă HIVE-ul este `ABSENT` mai devreme decât în înregistrare, replay-ul sare peste
+ciclurile rămase și execută segmentul de trecere înregistrat. Dacă HIVE-ul este încă
+`PRESENT` când înregistrarea ar trece pe partea opusă, se repetă cel mai recent
+ciclu care revine în aceeași poziție, apoi se verifică din nou. Sunt permise maximum
+două repetări suplimentare la același punct de decizie și numai dacă segmentul încape
+în timpul AUTO.
+
+Un salt adaptiv este acceptat numai dacă poziția reală este suficient de aproape de
+poziția de început înregistrată. Nu se sare direct la poziția finală și nu se
+resetează localizarea; se redă întregul segment compatibil, cu propriul timp local.
 
 ### Adaptări față de FTC_TestRobot
 
 Primele 21 de coloane urmează formatul referinței. `AimingAtBlue` identifică
 alianța recorderului; comenzile A/B sunt păstrate ca date, fără să adauge funcții
 care nu există în TeleOp-ul Biobuzz. Sunt adăugate cinci coloane:
-`IntakePower,TransferPower,AimPipeline,PoseReset,WaitForAprilTag`.
-`WaitForAprilTag` este `1` numai în cadrul apăsării R3, altfel `0`.
+`IntakePower,TransferPower,AimPipeline,PoseReset,CheckpointId`.
+`CheckpointId` este `0` pe cadrele normale și crește automat la fiecare R3.
 
 Replay-ul folosește aceeași interpolare și aceiași coeficienți inițiali P/D din
 referință; aceștia sunt declarați la începutul `ReplayOp.java`. Nu există un
 controler de replay separat. Autoaim-ul folosește direct `DriveController`, cu
 ținte după alianță, selecție automată după Y și Limelight cu revenire la odometrie.
 
-Pe robotul actual, `Constants.TRANSFER_ENABLED = false`, deoarece motorul nu este
-montat. Când îl montezi, configurează numele `transfer` și activează opțiunea
-înainte de INIT. Un CSV care comandă transferul este refuzat dacă acesta este
-oprit din configurația codului.
+Înregistrarea transferului urmează `Constants.TRANSFER_ENABLED`. Un CSV care comandă
+transferul este refuzat atunci când transferul este dezactivat în cod.
 
 Fișierele vechi de 18 coloane din implementarea anterioară trebuie reînregistrate;
 nu sunt interpretate ca noul format de 26 de coloane. Și traseele de 21 de coloane
 din FTC_TestRobot trebuie reînregistrate pentru mecanismele Biobuzz.
-Fișierele Biobuzz existente de 25 de coloane rămân compatibile: replay-ul le
-citește fără puncte de așteptare. Antetul și lățimea rândurilor trebuie să corespundă
-aceluiași format; recorderul scrie întotdeauna 26 de coloane.
+Fișierele Biobuzz existente de 25 de coloane rămân compatibile, fără checkpoint-uri.
+Formatul temporar `WaitForAprilTag` de 26 de coloane este convertit la încărcare în
+checkpoint-uri consecutive. Recorderul nou scrie întotdeauna `CheckpointId`.
+
+Fiecare pereche concretă Recorder/Replay poate transmite constructorului propriul
+nume fix de fișier, de exemplu `super(robot, true, "recorded_auto_1.csv")` și
+`super(true, "recorded_auto_1.csv")`. Astfel fiecare auto are propriul OpMode și
+propriul CSV; nu există sloturi selectate în INIT.
 
 Recorderul verifică rândul înainte de scriere; o valoare nevalidă de la senzori
 oprește înregistrarea cu `FAILED`, păstrând cadrele deja scrise. Replay-ul poate
@@ -124,17 +130,14 @@ folosit cache MANUAL. Portul PsiKit rămâne 5801, separat de Limelight Proxy pe
 ./gradlew :TeamCode:testDebugUnitTest :TeamCode:assembleDebug
 ```
 
-Testele verifică citirea fișierelor reale, ambele formate CSV, ordinea cadrelor,
-datele invalide, alegerea alianței și transferul opțional. Testele cu timp simulat
-verifică suspendarea timpului, detecția imediată/întârziată, timeout-ul de 3 secunde
-și marcajele multiple, inclusiv la început/final și în iterații întârziate.
-Testele Limelight verifică pipeline-ul, prezența fiducialelor și vechimea rezultatelor.
+Testele verifică citirea fișierelor, compatibilitatea formatelor, ordinea cadrelor,
+checkpoint-urile consecutive și derivarea ciclurilor/trecerilor după poziție.
+Testele Limelight verifică diferența dintre tag prezent, cadru proaspăt fără tag și
+camera/pipeline-ul indisponibil.
 
-Pe robot, verifică pentru ambele alianțe oprirea tuturor motoarelor la marcaj,
-relansarea când apare tag-ul corect, continuarea după 3 secunde fără tag și STOP
-în timpul așteptării. Verifică și alegerea ambelor coșuri, cu și fără L2 activ în
-înregistrare. Precizia pe teren se verifică pe robot; compilarea și testele JVM
-nu pot confirma odometria sau alunecarea.
+Pe robot, verifică progresia normală, tip-ul devreme, tip-ul întârziat, repetarea
+unui ciclu, camera indisponibilă și checkpoint-uri în afara toleranței. Precizia pe
+teren se verifică pe robot; testele JVM nu pot confirma odometria sau alunecarea.
 
 ## TeamCode Module
 

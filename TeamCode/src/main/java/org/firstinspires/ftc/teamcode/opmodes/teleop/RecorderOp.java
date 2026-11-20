@@ -25,6 +25,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     private BufferedWriter dataRecorder;
     private DcMotorEx leftFront, rightFront, leftRear, rightRear;
     private GoBildaPinpointDriver pinpoint;
+    private final String recordingFileName;
     private String recordingFilePath;
     private String recordingError;
     private double lastRecordTime;
@@ -34,10 +35,16 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     private boolean lastAiming;
     private boolean started;
     private int frameCount;
-    private int waitPointCount;
+    private int checkpointCount;
 
     protected RecorderOp(KronBot robot, boolean blueAlliance) {
+        this(robot, blueAlliance, blueAlliance
+                ? RecordingFormat.BLUE_FILE_NAME : RecordingFormat.RED_FILE_NAME);
+    }
+
+    protected RecorderOp(KronBot robot, boolean blueAlliance, String recordingFileName) {
         super(robot, blueAlliance);
+        this.recordingFileName = recordingFileName;
     }
 
     @Override protected void onRobotInit() {
@@ -46,7 +53,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
         leftRear = hardwareMap.get(DcMotorEx.class, "leftRear");
         rightRear = hardwareMap.get(DcMotorEx.class, "rightRear");
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
-        File file = RecordingFormat.file(blueAlliance);
+        File file = RecordingFormat.file(recordingFileName);
         recordingFilePath = file.getAbsolutePath();
         try {
             File directory = file.getParentFile();
@@ -68,17 +75,19 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
         started = true;
         recordTimer.reset();
         lastRecordTime = 0;
-        recordFrame(0, true, false);
+        recordFrame(0, true, 0);
     }
 
     @Override protected void onRobotUpdated() {
+        boolean checkpointPressed = controls.rightStickButton.justPressed();
+        int checkpointId = checkpointPressed ? ++checkpointCount : 0;
         boolean importantEvent = controls.triangle.justPressed()
                 || controls.leftStickButton.justPressed()
-                || controls.rightStickButton.justPressed()
+                || checkpointPressed
                 || robot.drive.isAiming() != lastAiming
                 || robot.intake.getPower() != lastIntakePower
                 || robot.transfer.getPower() != lastTransferPower;
-        recordFrame(recordTimer.seconds(), importantEvent, controls.rightStickButton.justPressed());
+        recordFrame(recordTimer.seconds(), importantEvent, checkpointId);
     }
 
     @Override protected void onRobotLoop() {
@@ -86,8 +95,8 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
                 : (started ? (dataRecorder == null ? "SAVED" : "ACTIVE") : "READY"));
         telemetry.addData("Recording file", recordingFilePath);
         telemetry.addData("Recorded frames", frameCount);
-        telemetry.addData("AprilTag wait points", waitPointCount);
-        telemetry.addLine("R3: mark AprilTag wait for replay (driving continues while recording)");
+        telemetry.addData("Checkpoints", checkpointCount);
+        telemetry.addLine("R3 after a cycle, before leaving: add next checkpoint");
         if (recordingError != null) telemetry.addData("Recording error", recordingError);
     }
 
@@ -98,7 +107,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
         telemetry.update();
     }
 
-    private void recordFrame(double sampleTime, boolean force, boolean waitForAprilTag) {
+    private void recordFrame(double sampleTime, boolean force, int checkpointId) {
         if (dataRecorder == null) return;
         if (!force && sampleTime - lastRecordTime < RECORD_INTERVAL_SEC) return;
         boolean manual = robot.drive.isManual();
@@ -127,7 +136,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
                     robot.drive.isFieldCentric() ? 1 : 0, robot.drive.isAiming() ? 1 : 0,
                     blueAlliance ? 1 : 0, intakePower, transferPower,
                     robot.vision.getSelectedPipeline(), controls.leftStickButton.justPressed() ? 1 : 0,
-                    waitForAprilTag ? 1 : 0);
+                    checkpointId);
             // Reject invalid sensor values before they can become the final row in the CSV.
             try {
                 RecordingFormat.validateRow(row.trim().split(",", -1));
@@ -140,7 +149,6 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
             lastTransferPower = transferPower;
             lastAiming = robot.drive.isAiming();
             frameCount++;
-            if (waitForAprilTag) waitPointCount++;
             if (force || sampleTime - lastFlushTime >= 0.5) {
                 dataRecorder.flush();
                 lastFlushTime = sampleTime;
