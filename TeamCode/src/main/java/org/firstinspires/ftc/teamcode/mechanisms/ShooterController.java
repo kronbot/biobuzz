@@ -12,13 +12,21 @@ import dev.nextftc.robot.Mechanism;
 /** The hub closes the velocity PIDF loop independently of the OpMode loop. */
 public class ShooterController implements Mechanism {
     private DcMotorEx shooterMotor;
+    private DcMotorEx backspinMotor;
     private double targetVelocity;
+    private double backspinTargetVelocity;
     private double distanceCm = Double.NaN;
     private String status = "OFF";
 
     public void initialize(HardwareMap hardwareMap) {
         shooterMotor = hardwareMap.get(DcMotorEx.class, "shooter");
         turnOff();
+        backspinMotor = hardwareMap.get(DcMotorEx.class, "backspin");
+        turnOff();
+        backspinMotor.setDirection(Constants.BACKSPIN_REVERSED
+                ? DcMotor.Direction.REVERSE : DcMotor.Direction.FORWARD);
+        backspinMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        backspinMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         shooterMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         if (Constants.SHOOTER_CUSTOM_PIDF_ENABLED) {
@@ -30,6 +38,16 @@ public class ShooterController implements Mechanism {
                 }
             }
             shooterMotor.setVelocityPIDFCoefficients(gains[0], gains[1], gains[2], gains[3]);
+        }
+        if (Constants.BACKSPIN_CUSTOM_PIDF_ENABLED) {
+            double[] gains = {Constants.BACKSPIN_KP, Constants.BACKSPIN_KI,
+                    Constants.BACKSPIN_KD, Constants.BACKSPIN_KF};
+            for (double gain : gains) {
+                if (!Double.isFinite(gain) || gain < 0) {
+                    throw new IllegalArgumentException("Backspin PIDF gains must be finite and nonnegative");
+                }
+            }
+            backspinMotor.setVelocityPIDFCoefficients(gains[0], gains[1], gains[2], gains[3]);
         }
     }
 
@@ -95,19 +113,46 @@ public class ShooterController implements Mechanism {
     }
 
     public void update() {
-        if (shooterMotor != null && isOn()) shooterMotor.setVelocity(targetVelocity);
+        if (!isOn()) return;
+        double velocity = backspinVelocityFor(targetVelocity);
+        if (!validVelocity(velocity)) {
+            turnOff();
+            status = "Invalid shooter/backspin diameters, gear ratios or velocity; press X after fixing";
+            return;
+        }
+        backspinTargetVelocity = velocity;
+        if (shooterMotor != null) shooterMotor.setVelocity(targetVelocity);
+        if (backspinMotor != null) backspinMotor.setVelocity(backspinTargetVelocity);
+    }
+
+    /** Same motor/encoder type: match wheel surface speeds using motor ticks/s. */
+    public static double backspinVelocityFor(double shooterVelocity) {
+        if (!validVelocity(shooterVelocity)
+                || !validVelocity(Constants.SHOOTER_WHEEL_DIAMETER_CM)
+                || !validVelocity(Constants.BACKSPIN_WHEEL_DIAMETER_CM)
+                || !validVelocity(Constants.SHOOTER_GEAR_RATIO)
+                || !validVelocity(Constants.BACKSPIN_GEAR_RATIO)) return 0;
+        double velocity = shooterVelocity
+                * (Constants.SHOOTER_WHEEL_DIAMETER_CM / Constants.BACKSPIN_WHEEL_DIAMETER_CM)
+                * (Constants.BACKSPIN_GEAR_RATIO / Constants.SHOOTER_GEAR_RATIO);
+        return validVelocity(velocity) ? velocity : 0;
     }
 
     public void turnOff() {
         targetVelocity = 0;
+        backspinTargetVelocity = 0;
         status = "OFF";
         if (shooterMotor != null) shooterMotor.setPower(0);
+        if (backspinMotor != null) backspinMotor.setPower(0);
     }
 
     public boolean isOn() { return targetVelocity > 0; }
     public double getTargetVelocity() { return targetVelocity; }
     public double getMeasuredVelocity() { return shooterMotor == null ? 0 : shooterMotor.getVelocity(); }
     public double getPower() { return shooterMotor == null ? 0 : shooterMotor.getPower(); }
+    public double getBackspinTargetVelocity() { return backspinTargetVelocity; }
+    public double getBackspinMeasuredVelocity() { return backspinMotor == null ? 0 : backspinMotor.getVelocity(); }
+    public double getBackspinPower() { return backspinMotor == null ? 0 : backspinMotor.getPower(); }
     // Observing distance must never change the recorded replay setpoint.
     public void observeDistance(double distanceCm) { this.distanceCm = distanceCm; }
     public double getDistanceCm() { return distanceCm; }
@@ -122,5 +167,10 @@ public class ShooterController implements Mechanism {
                 targetVelocity, getMeasuredVelocity());
         telemetry.addData("Shooter velocity error", "%.1f ticks/s", targetVelocity - getMeasuredVelocity());
         telemetry.addData("Shooter power", "%.3f", getPower());
+        telemetry.addData("Backspin target / measured", "%.1f / %.1f ticks/s",
+                backspinTargetVelocity, getBackspinMeasuredVelocity());
+        telemetry.addData("Backspin velocity error", "%.1f ticks/s",
+                backspinTargetVelocity - getBackspinMeasuredVelocity());
+        telemetry.addData("Backspin power", "%.3f", getBackspinPower());
     }
 }

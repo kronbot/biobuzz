@@ -56,6 +56,19 @@ public final class Constants {
     public static double SHOOTER_KD = 0.0;
     public static double SHOOTER_KF = 0.0;
 
+    public static double SHOOTER_WHEEL_DIAMETER_CM = 6.0;
+    public static double BACKSPIN_WHEEL_DIAMETER_CM = 2.5;
+    // Motor revolutions per wheel revolution, including any external transmission.
+    public static double SHOOTER_GEAR_RATIO = 1.0;
+    public static double BACKSPIN_GEAR_RATIO = 1.0;
+    // Sampled at INIT; verify wheel surface direction on the assembled robot.
+    public static boolean BACKSPIN_REVERSED = true;
+    public static boolean BACKSPIN_CUSTOM_PIDF_ENABLED = false;
+    public static double BACKSPIN_KP = 0.0;
+    public static double BACKSPIN_KI = 0.0;
+    public static double BACKSPIN_KD = 0.0;
+    public static double BACKSPIN_KF = 0.0;
+
     public static double INTAKE_POWER = 1;
     // The transfer is not installed on the current robot. Sampled at each INIT.
     // Enable only after adding a DcMotorEx named "transfer" to the active configuration.

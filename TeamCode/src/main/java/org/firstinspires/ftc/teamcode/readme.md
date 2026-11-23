@@ -142,16 +142,45 @@ nu pot confirma odometria sau alunecarea.
 
 ## Shooter: viteză PIDF și calibrare
 
-Configurează un motor separat de tipul corect în FTC, numit `shooter`, cu encoderul
-conectat. Shooter-ul folosește `RUN_USING_ENCODER` și `setVelocity()` în **ticks/s**.
+Configurează două motoare de același tip în FTC, numite `shooter` și `backspin`,
+cu encoderele conectate. Ambele folosesc `RUN_USING_ENCODER` și `setVelocity()` în **ticks/s**.
 Bucla PIDF rulează pe hub: eroarea de viteză cere accelerare la pornire și corecție
 atunci când o minge încetinește roata. Performanța depinde de motor, alimentare și
 reglaj; nu este garantată de simpla activare a modului cu encoder.
 
 **X pornește și memorează starea**, fără menținerea butonului. **O oprește** și are
-prioritate față de X. STOP, finalul replay-ului și erorile opresc comanda motorului.
-La oprire motorul este în `FLOAT`: roata continuă să se învârtă din inerție.
+prioritate față de X. Comenzile pornesc/opresc simultan shooter-ul și backspin-ul.
+STOP, finalul replay-ului și erorile opresc comenzile ambelor motoare.
+La oprire motoarele sunt în `FLOAT`: roțile continuă să se învârtă din inerție.
 Alimentarea mingilor prin intake/transfer rămâne comandată de bumpere.
+
+### Backspin: diametre și transmisie
+
+`SHOOTER_WHEEL_DIAMETER_CM = 6` și `BACKSPIN_WHEEL_DIAMETER_CM = 2.5`
+sunt diametrele roților. Pentru viteze periferice egale, controlerul calculează:
+
+`backspin ticks/s = shooter ticks/s × (6 / 2.5) × (BACKSPIN_GEAR_RATIO / SHOOTER_GEAR_RATIO)`
+
+Ambele rapoarte sunt definite ca **rotații ale motorului pentru o rotație a roții**.
+Valoarea inițială `1` presupune transmisie 1:1. De exemplu, o transmisie care face
+roata să se rotească de două ori la o rotație a motorului are raportul `0.5`.
+Cu ambele rapoarte `1`, la 1000 ticks/s pentru shooter se cer 2400 ticks/s pentru
+backspin. Formula în ticks/s presupune același tip de motor și encoder configurat
+pentru ambele motoare. Actualizează rapoartele după modificarea mecanică a transmisiei;
+rapoartele și diametrele sunt citite la fiecare actualizare. Valori nefinite sau
+nepozitive ori o viteză calculată invalidă opresc ambele motoare.
+
+`BACKSPIN_REVERSED = true` inversează sensul backspin-ului la INIT. Verifică montajul:
+suprafețele ambelor roți care ating mingea trebuie să se deplaseze spre ieșire.
+Dacă transmisia/montajul inversează deja sensul, schimbă valoarea și repetă INIT.
+Vitezele afișate sunt pozitive în sensul configurat al fiecărui motor.
+
+Vitezele periferice egale sunt punctul de pornire pentru anularea spinului;
+alunecarea și deformarea roților cer verificare practică. Controlerul nu verifică
+limita de turație a motorului: transmisia trebuie să permită viteza cerută.
+Telemetria și logurile PsiKit includ viteza cerută/măsurată, eroarea și puterea
+backspin-ului. Reglajul PIDF este separat prin `BACKSPIN_CUSTOM_PIDF_ENABLED` și
+`BACKSPIN_KP/KI/KD/KF`, cu aceleași reguli de validare și aplicare la INIT ca la shooter.
 
 ### Cele trei puncte din Constants
 
@@ -203,6 +232,9 @@ actualizările de viteză după distanță folosesc intervalul normal de 20 ms.
 Replay-ul folosește viteza comandată înregistrată, independent de calibrarea curentă
 a distanțelor. PIDF-ul curent menține acea viteză; nu se reproduce puterea variabilă
 și nu se aplică suplimentar compensarea de tensiune a transmisiei robotului.
+Backspin-ul se calculează din viteza înregistrată a shooter-ului și din diametrele/
+rapoartele curente; nu adaugă coloane CSV. Schimbarea transmisiei/configurației
+schimbă astfel viteza motorului de backspin și pentru înregistrările existente.
 Viteza se interpolează numai între două cadre pornite, fără a anticipa pornirea,
 oprirea, resetarea poziției sau un marcaj R3. În pauzele R3, hub-ul continuă PIDF-ul
 la viteza anterioară; intake-ul și transferul sunt oprite.

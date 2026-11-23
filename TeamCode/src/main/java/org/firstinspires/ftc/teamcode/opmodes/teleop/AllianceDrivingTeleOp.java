@@ -230,6 +230,11 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         Logger.recordOutput("Shooter/VelocityError",
                 robot.shooter.getTargetVelocity() - robot.shooter.getMeasuredVelocity());
         Logger.recordOutput("Shooter/Power", robot.shooter.getPower());
+        Logger.recordOutput("Backspin/TargetVelocity", robot.shooter.getBackspinTargetVelocity());
+        Logger.recordOutput("Backspin/MeasuredVelocity", robot.shooter.getBackspinMeasuredVelocity());
+        Logger.recordOutput("Backspin/VelocityError",
+                robot.shooter.getBackspinTargetVelocity() - robot.shooter.getBackspinMeasuredVelocity());
+        Logger.recordOutput("Backspin/Power", robot.shooter.getBackspinPower());
     }
 
     private void addInitTelemetry() {
