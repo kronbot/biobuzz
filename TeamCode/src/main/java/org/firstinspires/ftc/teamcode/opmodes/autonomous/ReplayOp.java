@@ -266,11 +266,11 @@ public abstract class ReplayOp extends LinearOpMode {
                     : 1.0;
 
             DriveCommand feedforward = interpolateFeedforward(a, b, interpolation);
-            // Field-centric input and target lock only affect manual driving.
+            // Field-centric input only affects manual driving; target lock stays live in all modes.
             // Path/pose feedforward is already in the robot coordinate frame.
             boolean manualDrive = a.driveMode == MODE_MANUAL;
             boolean fieldCentric = manualDrive && a.fieldCentric;
-            boolean aimingAtTarget = manualDrive && a.aimingAtTarget;
+            boolean aimingAtTarget = a.aimingAtTarget;
             feedforward.scale(voltageScale);
 
             Pose currentPose = robot.follower.getPose();
@@ -338,9 +338,9 @@ public abstract class ReplayOp extends LinearOpMode {
                 robot.drive.stopAiming();
                 robot.vision.selectPipeline(a.aimPipeline);
             }
-            double commandTurn = Range.clip(
-                    (aimingAtTarget ? robot.drive.getAimTurn() : feedforward.turn) + correctionTurn,
-                    -1, 1);
+            // Recorded heading/omega must not pull the robot away from its live target.
+            double commandTurn = selectReplayTurn(aimingAtTarget,
+                    aimingAtTarget ? robot.drive.getAimTurn() : 0, feedforward.turn, correctionTurn);
             double translationMagnitude = Math.hypot(
                     commandForward, commandStrafe);
             if (translationMagnitude > 1) {
@@ -348,6 +348,7 @@ public abstract class ReplayOp extends LinearOpMode {
                 commandStrafe /= translationMagnitude;
             }
 
+            robot.shooter.setReplayVelocities(a.shooterVelocity, a.backspinVelocity);
             robot.intake.setPower(a.intakePower);
             robot.transfer.setPower(a.transferPower);
             robot.follower.setTeleOpDrive(
@@ -368,6 +369,8 @@ public abstract class ReplayOp extends LinearOpMode {
             telemetry.addData("Target lock", targetLockName(a));
             telemetry.addData("Pose reset", a.poseReset);
             telemetry.addData("Intake / transfer", "%.2f / %.2f", a.intakePower, a.transferPower);
+            robot.shooter.telemetry(telemetry);
+            if (aimingAtTarget) robot.drive.telemetry(telemetry);
             telemetry.addData("Position error", "%.2f in", positionError);
             telemetry.addData("Mean error", "%.2f in", meanPositionError / ticks);
             telemetry.addData("Peak error", "%.2f in", peakPositionError);
@@ -395,6 +398,7 @@ public abstract class ReplayOp extends LinearOpMode {
         robot.follower.getDrivetrain().startTeleopDrive(true);
         robot.intake.turnOff();
         robot.transfer.turnOff();
+        robot.shooter.turnOff();
 
         int pipeline = waitPipeline(checkpointFrame);
         robot.vision.selectPipeline(pipeline);
@@ -461,6 +465,12 @@ public abstract class ReplayOp extends LinearOpMode {
         return replayTimer.seconds() + duration + REPEAT_RESERVE_SEC < AUTO_END_SEC;
     }
 
+    static double selectReplayTurn(boolean aiming, double liveTurn,
+                                   double recordedTurn, double headingCorrection) {
+        double turn = aiming ? liveTurn : recordedTurn + headingCorrection;
+        return Math.max(-1, Math.min(1, turn));
+    }
+
     static int waitPipeline(RobotFrame frame) {
         boolean firstBasket = frame.y < 72.0;
         return frame.aimingAtBlue
@@ -491,8 +501,10 @@ public abstract class ReplayOp extends LinearOpMode {
             boolean waitFormat = false;
             if (RecordingFormat.HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.COLUMN_COUNT;
+            } else if (RecordingFormat.CHECKPOINT_HEADER.equals(header)) {
+                expectedColumns = RecordingFormat.CHECKPOINT_COLUMN_COUNT;
             } else if (RecordingFormat.WAIT_HEADER.equals(header)) {
-                expectedColumns = RecordingFormat.COLUMN_COUNT;
+                expectedColumns = RecordingFormat.CHECKPOINT_COLUMN_COUNT;
                 waitFormat = true;
             } else if (RecordingFormat.LEGACY_HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.LEGACY_COLUMN_COUNT;
@@ -518,7 +530,7 @@ public abstract class ReplayOp extends LinearOpMode {
                     if (waitFormat) RecordingFormat.validateWaitRow(values);
                     else RecordingFormat.validateRow(values, expectedColumns);
                     int checkpointId = waitFormat && "1".equals(values[25])
-                            ? lastCheckpointId + 1 : (expectedColumns == RecordingFormat.COLUMN_COUNT
+                            ? lastCheckpointId + 1 : (expectedColumns >= RecordingFormat.CHECKPOINT_COLUMN_COUNT
                             ? Integer.parseInt(values[25]) : 0);
                     frame = new RobotFrame(values, checkpointId);
                 } catch (NumberFormatException e) {
@@ -803,9 +815,11 @@ public abstract class ReplayOp extends LinearOpMode {
         final int aimPipeline;
         final boolean poseReset;
         final int checkpointId;
+        final double shooterVelocity;
+        final double backspinVelocity;
 
         RobotFrame(String[] values) {
-            this(values, values.length == RecordingFormat.COLUMN_COUNT
+            this(values, values.length >= RecordingFormat.CHECKPOINT_COLUMN_COUNT
                     ? Integer.parseInt(values[25]) : 0);
         }
 
@@ -837,6 +851,10 @@ public abstract class ReplayOp extends LinearOpMode {
             aimPipeline = Integer.parseInt(values[23]);
             poseReset = parseBoolean(values[24]);
             this.checkpointId = checkpointId;
+            shooterVelocity = values.length == RecordingFormat.COLUMN_COUNT
+                    ? Double.parseDouble(values[26]) : 0;
+            backspinVelocity = values.length == RecordingFormat.COLUMN_COUNT
+                    ? Double.parseDouble(values[27]) : 0;
         }
 
         DriveCommand feedforward() {

@@ -42,13 +42,13 @@ public final class Constants {
     public static double CENTER_HEADING_DEG = 90.0;
 
     // Shooter velocities are encoder ticks per second, not motor power or RPM.
-    public static double SHOOTER_DISTANCE_1_CM = 100.0;
-    public static double SHOOTER_DISTANCE_2_CM = 200.0;
-    public static double SHOOTER_DISTANCE_3_CM = 300.0;
+    public static double SHOOTER_DISTANCE_1_CM = 10;
+    public static double SHOOTER_DISTANCE_2_CM = 20;
+    public static double SHOOTER_DISTANCE_3_CM = 30;
     // Zero placeholders deliberately prevent distance-based operation until calibrated.
-    public static double SHOOTER_VELOCITY_1 = 0.0;
-    public static double SHOOTER_VELOCITY_2 = 0.0;
-    public static double SHOOTER_VELOCITY_3 = 0.0;
+    public static double SHOOTER_VELOCITY_1 = 2000;
+    public static double SHOOTER_VELOCITY_2 = 4000;
+    public static double SHOOTER_VELOCITY_3 = 6000;
     // PIDF configuration is sampled at INIT. Otherwise use the configured motor's defaults.
     public static boolean SHOOTER_CUSTOM_PIDF_ENABLED = false;
     public static double SHOOTER_KP = 0.0;
@@ -73,7 +73,7 @@ public final class Constants {
     // The transfer is not installed on the current robot. Sampled at each INIT.
     // Enable only after adding a DcMotorEx named "transfer" to the active configuration.
     public static boolean TRANSFER_ENABLED = true;
-    public static double TRANSFER_POWER = 1;
+    public static double TRANSFER_POWER = 0.75;
 
     public static final int LIMELIGHT_RED_1_PIPELINE = 1;
 

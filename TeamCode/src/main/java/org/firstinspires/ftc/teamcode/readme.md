@@ -1,5 +1,40 @@
 ## Record & replay — Biobuzz
 
+### Debug motoare din controller
+
+OpMode-ul `Debug - Motors`, din grupul `KronBot`, afișează un meniu pe telefonul
+Driver Station. Se poate configura și la INIT; motoarele rulează numai după PLAY.
+
+| Comandă pe gamepad 1 | Acțiune |
+| --- | --- |
+| ↑ / ↓ | Selectează rândul: grup, putere sau unul dintre motoarele grupului. |
+| ← / → pe rândul Grup | Alege unul dintre cele șapte grupuri, circular. |
+| ← / → pe rândul Putere | Scade/crește puterea cu 5%, între 0% și 100%; inițial 10%. |
+| ← pe rândul unui motor | Alege `REVERSE` numai pentru acel motor. |
+| → pe rândul unui motor | Alege `FORWARD` numai pentru acel motor. |
+| X pe PlayStation / A pe Xbox, ținut apăsat | Rulează grupul selectat. Eliberarea oprește motoarele. |
+| O pe PlayStation / B pe Xbox | Oprește rularea. |
+
+Grupurile sunt, în ordine: drivetrain; intake + transfer; transfer; intake;
+shooter; backspin; transfer + shooter + backspin. Sensul fiecărui motor se
+păstrează când schimbi grupul în aceeași sesiune. Setările sunt temporare:
+nu modifică `Constants` sau configurația permanentă a robotului. La STOP se
+restabilesc direcțiile hardware de la intrarea în OpMode.
+
+Orice navigare sau modificare oprește rularea. Eliberează X/A după schimbare,
+apoi ține-l apăsat din nou pentru a porni. Dacă un motor din grup lipsește din
+configurația FTC, întregul grup rămâne oprit, iar meniul indică motorul lipsă.
+Celelalte grupuri pot fi testate.
+
+Testul folosește `RUN_WITHOUT_ENCODER` și `setPower`, independent de calibrarea
+shooter-ului, PIDF, cameră și localizare. Encoderul este citit doar pentru
+feedback: putere comandată, ticks/s și poziție în ticks. Astfel poți verifica
+dacă backspin-ul se rotește la putere directă. Puterea afișată este o comandă,
+nu o măsurare electrică a alimentării motorului. La testarea drivetrain-ului,
+toate cele patru motoare primesc aceeași putere, cu sensurile alese individual.
+
+### Structura record-replay
+
 Implementarea urmează structura din `FTC_TestRobot`:
 
 - `opmodes/teleop/RecorderOp.java`: moștenește clasa de condus, înregistrează direct

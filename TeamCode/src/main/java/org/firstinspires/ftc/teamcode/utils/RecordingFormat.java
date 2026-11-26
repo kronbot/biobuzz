@@ -14,9 +14,11 @@ public final class RecordingFormat {
                     + "IntakePower,TransferPower,AimPipeline,PoseReset";
     /** Temporary proof-of-concept format used before numbered checkpoints. */
     public static final String WAIT_HEADER = LEGACY_HEADER + ",WaitForAprilTag";
-    public static final String HEADER = LEGACY_HEADER + ",CheckpointId";
+    public static final String CHECKPOINT_HEADER = LEGACY_HEADER + ",CheckpointId";
+    public static final String HEADER = CHECKPOINT_HEADER + ",ShooterVelocity,BackspinVelocity";
     public static final int LEGACY_COLUMN_COUNT = 25;
-    public static final int COLUMN_COUNT = 26;
+    public static final int CHECKPOINT_COLUMN_COUNT = 26;
+    public static final int COLUMN_COUNT = 28;
     public static final int MODE_MANUAL = 0;
     public static final int MODE_FOLLOWING_PATH = 1;
     public static final int MODE_HOLDING_POSE = 2;
@@ -41,7 +43,8 @@ public final class RecordingFormat {
     }
 
     public static void validateRow(String[] values, int expectedColumns) {
-        if ((expectedColumns != COLUMN_COUNT && expectedColumns != LEGACY_COLUMN_COUNT)
+        if ((expectedColumns != COLUMN_COUNT && expectedColumns != CHECKPOINT_COLUMN_COUNT
+                && expectedColumns != LEGACY_COLUMN_COUNT)
                 || values.length != expectedColumns) {
             throw new NumberFormatException("Expected " + expectedColumns + " columns, got " + values.length);
         }
@@ -57,17 +60,24 @@ public final class RecordingFormat {
                 || pipeline < 0 || pipeline > 9) {
             throw new NumberFormatException("Invalid time, voltage, mechanism power, or pipeline");
         }
-        if (expectedColumns == COLUMN_COUNT) {
+        if (expectedColumns >= CHECKPOINT_COLUMN_COUNT) {
             int checkpointId = Integer.parseInt(values[25]);
             if (checkpointId < 0) {
                 throw new NumberFormatException("CheckpointId must be a non-negative integer");
             }
         }
+        if (expectedColumns == COLUMN_COUNT) {
+            double shooter = Double.parseDouble(values[26]);
+            double backspin = Double.parseDouble(values[27]);
+            if (shooter < 0 || backspin < 0 || (shooter == 0) != (backspin == 0)) {
+                throw new NumberFormatException("Shooter/backspin velocities must both be positive or both zero");
+            }
+        }
     }
 
     public static void validateWaitRow(String[] values) {
-        if (values.length != COLUMN_COUNT) {
-            throw new NumberFormatException("Expected " + COLUMN_COUNT
+        if (values.length != CHECKPOINT_COLUMN_COUNT) {
+            throw new NumberFormatException("Expected " + CHECKPOINT_COLUMN_COUNT
                     + " columns, got " + values.length);
         }
         // The shared numeric and range checks are identical to the checkpoint format.

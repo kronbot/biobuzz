@@ -15,6 +15,7 @@ public class TransferController implements Mechanism {
 
     public void initialize(HardwareMap hardwareMap) {
         transferMotor = hardwareMap.get(DcMotorEx.class, "transfer");
+        transferMotor.setDirection(DcMotor.Direction.REVERSE);
         transferMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         turnOff();
     }

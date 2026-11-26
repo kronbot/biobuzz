@@ -15,6 +15,7 @@ public class ShooterController implements Mechanism {
     private DcMotorEx backspinMotor;
     private double targetVelocity;
     private double backspinTargetVelocity;
+    private boolean replayVelocities;
     private double distanceCm = Double.NaN;
     private String status = "OFF";
 
@@ -94,8 +95,9 @@ public class ShooterController implements Mechanism {
         }
     }
 
-    /** Replay uses the recorded setpoint without consulting distance calibration. */
+    /** Set a shooter velocity and derive the backspin from the current transmission. */
     public void setTargetVelocity(double velocity) {
+        replayVelocities = false;
         if (!validVelocity(velocity)) {
             turnOff();
             if (velocity != 0) status = "Invalid shooter velocity";
@@ -106,6 +108,22 @@ public class ShooterController implements Mechanism {
         update();
     }
 
+    /** Preserve both recorded setpoints across update(), independent of calibration. */
+    public void setReplayVelocities(double shooterVelocity, double backspinVelocity) {
+        if (shooterVelocity == 0 && backspinVelocity == 0) {
+            turnOff();
+        } else if (!validVelocity(shooterVelocity) || !validVelocity(backspinVelocity)) {
+            turnOff();
+            status = "Invalid replay shooter/backspin velocities";
+        } else {
+            replayVelocities = true;
+            targetVelocity = shooterVelocity;
+            backspinTargetVelocity = backspinVelocity;
+            status = "ON (REPLAY)";
+            update();
+        }
+    }
+
     public void handleButtons(boolean startPressed, boolean stopPressed, double distanceCm) {
         this.distanceCm = distanceCm;
         if (stopPressed) turnOff();
@@ -114,7 +132,7 @@ public class ShooterController implements Mechanism {
 
     public void update() {
         if (!isOn()) return;
-        double velocity = backspinVelocityFor(targetVelocity);
+        double velocity = replayVelocities ? backspinTargetVelocity : backspinVelocityFor(targetVelocity);
         if (!validVelocity(velocity)) {
             turnOff();
             status = "Invalid shooter/backspin diameters, gear ratios or velocity; press X after fixing";
@@ -139,6 +157,7 @@ public class ShooterController implements Mechanism {
     }
 
     public void turnOff() {
+        replayVelocities = false;
         targetVelocity = 0;
         backspinTargetVelocity = 0;
         status = "OFF";

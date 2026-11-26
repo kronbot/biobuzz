@@ -255,4 +255,33 @@ public class ShooterControllerTest {
         assertEquals(0, command, 0);
         assertEquals(0, backspinCommand, 0);
     }
+    @Test public void replayPreservesBothMotorSetpointsAcrossUpdatesAndCalibrationChanges() {
+        shooter.setReplayVelocities(1700, 3900);
+        Constants.SHOOTER_VELOCITY_1 = 0;
+        Constants.BACKSPIN_GEAR_RATIO = 2;
+        shooter.observeDistance(300);
+        shooter.update();
+        assertEquals(1700, command, 0);
+        assertEquals(3900, backspinCommand, 0);
+        shooter.setTargetVelocity(1000);
+        assertEquals(4800, backspinCommand, 1e-9);
+        shooter.setReplayVelocities(1700, 3900);
+        shooter.setReplayVelocities(0, 0);
+        shooter.update();
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
+        assertFalse(shooter.isOn());
+    }
+
+    @Test public void invalidReplayPairStopsBothMotors() {
+        for (double[] pair : new double[][]{{-1, 2400}, {1000, Double.NaN},
+                {Double.POSITIVE_INFINITY, 2400}, {0, 2400}, {1000, 0}}) {
+            shooter.setReplayVelocities(1000, 2400);
+            shooter.setReplayVelocities(pair[0], pair[1]);
+            assertFalse(shooter.isOn());
+            assertEquals(0, command, 0);
+            assertEquals(0, backspinCommand, 0);
+        }
+    }
+
 }

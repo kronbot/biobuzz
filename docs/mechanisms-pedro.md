@@ -183,3 +183,51 @@ condus, autoaim-ul în ambele jumătăți ale terenului și oprirea la STOP.
 - [NextOpMode și ciclul de viață](https://nextftc.dev/robot/nextopmode/)
 - [Descoperirea robotului și a TeleOp-urilor](https://nextftc.dev/robot/project-structure/)
 - [Mecanismele NextFTC](https://nextftc.dev/robot/mechanisms/)
+
+
+## Shooter, backspin și autoaim în record-replay
+
+`RecorderOp` folosește comenzile normale din TeleOp: X pornește shooter-ul,
+O îl oprește, iar L2 activează autoaim-ul. Înregistrarea începe la PLAY.
+Noul CSV are 28 de coloane: după `CheckpointId` apar `ShooterVelocity` și
+`BackspinVelocity`, ambele în ticks/s. Sunt salvate vitezele cerute motoarelor,
+nu puterea instantanee sau viteza măsurată. Hub-ul păstrează controlul de viteză
+cu encoder și își ajustează puterea pentru a atinge aceste valori.
+
+Recorder-ul eșantionează în mod normal la 20 ms. O schimbare a vitezei cerute
+oricăruia dintre cele două motoare forțează salvarea unui cadru, inclusiv la
+pornire și oprire. În TeleOp, viteza shooter-ului continuă să urmărească distanța,
+iar backspin-ul este calculat din diametre și rapoartele transmisiei.
+
+În `ReplayOp`, fiecare cadru selectat aplică perechea de viteze prin
+`ShooterController.setReplayVelocities()`. Valorile rămân cele înregistrate și
+la următoarele actualizări ale robotului: nu sunt recalculate din distanța live
+sau din raportul transmisiei. Acest lucru păstrează și starea corectă când
+replay-ul sare peste un segment sau repetă un ciclu; nu depinde de reexecutarea
+unei apăsări X/O. Între cadre, perechea curentă este menținută până la momentul
+următorului cadru, fără interpolarea pornirii/opririi. Oprirea înseamnă perechea
+`0,0`. Valorile negative, nefinite sau o pereche cu un singur motor oprit sunt
+respinse. În pauza de verificare a stupului se opresc ambele motoare; segmentul
+următor aplică propriile viteze. STOP și tratarea erorilor folosesc oprirea comună
+a robotului, care oprește și shooter-ul și backspin-ul.
+
+Când `AimingAtTarget` este activ în cadrul redat, rotația este calculată live de
+`DriveController.getAimTurn()`. Limelight furnizează eroarea țintei; logica
+existentă păstrează temporar ultima observație și apoi revine la odometrie dacă
+ținta nu mai este disponibilă. Coșul și pipeline-ul sunt alese după alianță și
+poziția actuală a robotului. Comanda de rotație înregistrată și corecția către
+orientarea înregistrată nu sunt adăugate peste autoaim. Astfel, chiar dacă
+robotul ajunge cu o orientare diferită față de înregistrare, urmărește ținta.
+Translația continuă să urmărească traseul înregistrat. Când autoaim-ul este
+oprit în înregistrare, replay-ul folosește din nou rotația înregistrată plus
+corecția de orientare.
+
+Fișierele anterioare cu 25 sau 26 de coloane rămân citibile, inclusiv formatul
+intermediar `WaitForAprilTag`. Acestea nu conțin vitezele shooter-ului și
+backspin-ului, deci cele două motoare rămân oprite. Pentru o autonomie care
+aruncă, trebuie făcută o nouă înregistrare cu noua versiune a Recorder-ului.
+
+Verificarea pe robot trebuie să confirme că pornirea/oprirea și vitezele apar
+la momentele dorite și că autoaim-ul corectează o mică diferență de orientare
+față de înregistrare. Telemetria replay-ului arată vitezele cerute/măsurate și,
+în timpul autoaim-ului, sursa, eroarea și comanda de rotație.
