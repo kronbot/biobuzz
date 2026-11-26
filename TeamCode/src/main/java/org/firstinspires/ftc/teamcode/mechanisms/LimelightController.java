@@ -63,19 +63,54 @@ public final class LimelightController implements Mechanism {
         return valid;
     }
 
+    public enum AprilTagStatus {
+        PRESENT,
+        ABSENT,
+        UNAVAILABLE
+    }
+
+    public static final class AprilTagObservation {
+        public final AprilTagStatus status;
+        public final long frameTimestampMillis;
+
+        private AprilTagObservation(AprilTagStatus status, long frameTimestampMillis) {
+            this.status = status;
+            this.frameTimestampMillis = frameTimestampMillis;
+        }
+    }
+
+    /** One fresh camera sample. ABSENT means the camera answered but saw no fiducial. */
+    public AprilTagObservation observeAprilTag(int expectedPipeline) {
+        if (limelight == null || pipelineNumber != expectedPipeline) {
+            return new AprilTagObservation(AprilTagStatus.UNAVAILABLE, -1);
+        }
+        return classifyAprilTagResult(limelight.getLatestResult(), expectedPipeline);
+    }
+
+    static AprilTagObservation classifyAprilTagResult(LLResult result, int expectedPipeline) {
+        if (result == null || result.getPipelineIndex() != expectedPipeline) {
+            return new AprilTagObservation(AprilTagStatus.UNAVAILABLE, -1);
+        }
+        long ageMillis = result.getStaleness();
+        if (ageMillis < 0 || ageMillis > APRIL_TAG_MAX_AGE_MS) {
+            return new AprilTagObservation(
+                    AprilTagStatus.UNAVAILABLE, result.getControlHubTimeStamp());
+        }
+        boolean hasFiducial = result.isValid()
+                && result.getFiducialResults() != null
+                && !result.getFiducialResults().isEmpty();
+        return new AprilTagObservation(
+                hasFiducial ? AprilTagStatus.PRESENT : AprilTagStatus.ABSENT,
+                result.getControlHubTimeStamp());
+    }
+
     /** A live fiducial result, independent of the autoaim dropout cache. */
     public boolean hasFreshAprilTag(int expectedPipeline) {
-        return limelight != null && pipelineNumber == expectedPipeline
-                && isFreshAprilTagResult(limelight.getLatestResult(), expectedPipeline);
+        return observeAprilTag(expectedPipeline).status == AprilTagStatus.PRESENT;
     }
 
     static boolean isFreshAprilTagResult(LLResult result, int expectedPipeline) {
-        if (result == null || !result.isValid() || result.getPipelineIndex() != expectedPipeline
-                || result.getFiducialResults() == null || result.getFiducialResults().isEmpty()) {
-            return false;
-        }
-        long ageMillis = result.getStaleness();
-        return ageMillis >= 0 && ageMillis <= APRIL_TAG_MAX_AGE_MS;
+        return classifyAprilTagResult(result, expectedPipeline).status == AprilTagStatus.PRESENT;
     }
 
     /** Returns the last valid tx for a short dropout, or NaN when it expires. */

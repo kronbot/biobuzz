@@ -12,18 +12,27 @@ public final class RecordingFormat {
                     + "APressed,BPressed,VelX,VelY,AngularVelocity,"
                     + "FieldCentric,AimingAtTarget,AimingAtBlue,"
                     + "IntakePower,TransferPower,AimPipeline,PoseReset";
+    /** Temporary proof-of-concept format used before numbered checkpoints. */
     public static final String WAIT_HEADER = LEGACY_HEADER + ",WaitForAprilTag";
-    public static final String HEADER = WAIT_HEADER + ",ShooterEnabled,ShooterTargetVelocity";
+    public static final String HEADER = LEGACY_HEADER + ",CheckpointId";
     public static final int LEGACY_COLUMN_COUNT = 25;
-    public static final int WAIT_COLUMN_COUNT = 26;
-    public static final int COLUMN_COUNT = 28;
+    public static final int COLUMN_COUNT = 26;
     public static final int MODE_MANUAL = 0;
     public static final int MODE_FOLLOWING_PATH = 1;
     public static final int MODE_HOLDING_POSE = 2;
 
     public static File file(boolean blueAlliance) {
-        return new File(Constants.RECORDING_DIRECTORY,
-                blueAlliance ? BLUE_FILE_NAME : RED_FILE_NAME);
+        return file(blueAlliance ? BLUE_FILE_NAME : RED_FILE_NAME);
+    }
+
+    /** Allows each concrete Recorder/Replay OpMode pair to own one fixed CSV file. */
+    public static File file(String fileName) {
+        if (fileName == null || fileName.trim().isEmpty()
+                || fileName.contains("/") || fileName.contains("\\")
+                || !fileName.toLowerCase(java.util.Locale.US).endsWith(".csv")) {
+            throw new IllegalArgumentException("Recording file must be a simple .csv file name");
+        }
+        return new File(Constants.RECORDING_DIRECTORY, fileName);
     }
 
     /** The same row checks are used before writing and while loading. */
@@ -32,8 +41,7 @@ public final class RecordingFormat {
     }
 
     public static void validateRow(String[] values, int expectedColumns) {
-        if ((expectedColumns != COLUMN_COUNT && expectedColumns != WAIT_COLUMN_COUNT
-                && expectedColumns != LEGACY_COLUMN_COUNT)
+        if ((expectedColumns != COLUMN_COUNT && expectedColumns != LEGACY_COLUMN_COUNT)
                 || values.length != expectedColumns) {
             throw new NumberFormatException("Expected " + expectedColumns + " columns, got " + values.length);
         }
@@ -49,19 +57,34 @@ public final class RecordingFormat {
                 || pipeline < 0 || pipeline > 9) {
             throw new NumberFormatException("Invalid time, voltage, mechanism power, or pipeline");
         }
-        if (expectedColumns >= WAIT_COLUMN_COUNT
-                && !"0".equals(values[25]) && !"1".equals(values[25])) {
-            throw new NumberFormatException("WaitForAprilTag must be 0 or 1");
-        }
         if (expectedColumns == COLUMN_COUNT) {
-            if (!"0".equals(values[26]) && !"1".equals(values[26])) {
-                throw new NumberFormatException("ShooterEnabled must be 0 or 1");
+            int checkpointId = Integer.parseInt(values[25]);
+            if (checkpointId < 0) {
+                throw new NumberFormatException("CheckpointId must be a non-negative integer");
             }
-            double velocity = Double.parseDouble(values[27]);
-            if (("1".equals(values[26]) && velocity <= 0)
-                    || ("0".equals(values[26]) && velocity != 0)) {
-                throw new NumberFormatException("Shooter velocity must be positive when enabled and zero when disabled");
+        }
+    }
+
+    public static void validateWaitRow(String[] values) {
+        if (values.length != COLUMN_COUNT) {
+            throw new NumberFormatException("Expected " + COLUMN_COUNT
+                    + " columns, got " + values.length);
+        }
+        // The shared numeric and range checks are identical to the checkpoint format.
+        for (int i = 0; i < values.length; i++) {
+            if (!Double.isFinite(Double.parseDouble(values[i]))) {
+                throw new NumberFormatException("Non-finite value in column " + (i + 1));
             }
+        }
+        int pipeline = Integer.parseInt(values[23]);
+        if (Double.parseDouble(values[0]) < 0 || Double.parseDouble(values[8]) <= 1
+                || Math.abs(Double.parseDouble(values[21])) > 1
+                || Math.abs(Double.parseDouble(values[22])) > 1
+                || pipeline < 0 || pipeline > 9) {
+            throw new NumberFormatException("Invalid time, voltage, mechanism power, or pipeline");
+        }
+        if (!"0".equals(values[25]) && !"1".equals(values[25])) {
+            throw new NumberFormatException("WaitForAprilTag must be 0 or 1");
         }
     }
 

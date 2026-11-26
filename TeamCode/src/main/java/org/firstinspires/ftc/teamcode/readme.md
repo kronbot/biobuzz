@@ -46,67 +46,69 @@ Triangle schimbă referința de condus, L2 peste 50% ține autoaim-ul activ,
 R1/L1 țin intake-ul înainte/invers, iar eliberarea bumperelor îl oprește.
 Transferul urmează bumperele numai când este montat și activat.
 L3 resetează poziția; evenimentul este înregistrat și reprodus.
-X pornește shooter-ul, O îl oprește; viteza este ajustată automat după distanță.
 
-### R3: punct de așteptare AprilTag în replay
+### R3: checkpoint-uri numerotate și segmente adaptive
 
-În recorder, apasă R3 în locul din traseu unde autonomia trebuie să aștepte
-confirmarea coșului. **În recorder conduci în continuare:** R3 salvează imediat
-un marcaj și golește bufferul CSV. `AprilTag wait points` arată numărul marcajelor
-scrise. Menținerea apăsată produce un singur punct; eliberează și apasă din nou
-pentru alt punct. Marchează înaintea comenzilor care trebuie să aștepte coșul.
+În recorder, R3 scrie automat checkpoint-urile `1, 2, 3...`. Menținerea butonului
+apăsat produce un singur checkpoint. Pune checkpoint-urile în pozițiile de tragere,
+**după ce tragerea/ciclul s-a terminat și imediat înainte de plecare**. Astfel,
+checkpoint-ul este punctul de decizie dintre încă un ciclu și trecerea pe partea
+opusă. Pozițiile repetate de pe aceeași parte trebuie înregistrate la maximum
+câțiva inch și câteva grade una de alta.
 
-În replay, fiecare marcaj oprește deplasarea, rotația, autoaim-ul, intake-ul și
-transferul înaintea executării comenzilor cadrului marcat. Shooter-ul păstrează
-viteza comandată înaintea marcajului; comenzile sale din cadrul marcat se aplică
-după reluare. Un marcaj inițial nu pornește shooter-ul înainte de reluare. Odometria și camera
-continuă să fie actualizate. Follower-ul este oprit pe durata pauzei, pentru ca
-nici corecțiile sale să nu comande motoarele; roțile sunt puse în modul BRAKE.
+La încărcare, replay-ul transformă intervalele dintre checkpoint-uri în segmente
+copil ale aceluiași CSV. Nu există nume sau număr fix de checkpoint-uri:
 
-Pipeline-ul este ales după alianța înregistrării și Y-ul înregistrat la marcaj:
-primul coș pentru `Y < 72`, al doilea pentru `Y >= 72`. Alegerea nu depinde de
-activarea L2 sau de pipeline-ul rămas de la ultima utilizare a autoaim-ului.
-Pipeline-urile trebuie configurate în Limelight pentru tag-urile coșurilor potrivite;
-codul nu filtrează suplimentar după ID.
+- un segment care începe și se termină în aceeași poziție este un ciclu repetabil;
+- primul segment viitor compatibil care termină în altă poziție este trecerea spre
+  cealaltă parte;
+- porțiunea de la început până la checkpoint-ul 1 și porțiunea după ultimul
+  checkpoint rămân liniare.
 
-Robotul continuă la primul rezultat valid care conține AprilTag, aparține
-pipeline-ului ales și are vechime între 0 și 100 ms. Un tag deja vizibil este
-suficient; nu trebuie să dispară și să reapară. Cache-ul temporar de autoaim nu
-poate debloca așteptarea. Dacă nu apare o detecție acceptată în **3 secunde**,
-replay-ul continuă oricum, inclusiv comenzile de mecanisme înregistrate după R3.
-Nu este adăugată o comandă nouă de tragere sau o condiție de aliniere.
+La fiecare checkpoint, robotul oprește drivetrain-ul și mecanismele, selectează
+pipeline-ul după alianță și Y-ul checkpoint-ului și eșantionează camera timp de
+maximum 0,6 s. Două cadre proaspete cu tag înseamnă `PRESENT`, iar trei cadre
+proaspete fără tag înseamnă `ABSENT`. Lipsa totală a unor cadre proaspete este
+`UNAVAILABLE`, caz în care se urmează ordinea originală a înregistrării.
 
-Timpul traseului rămâne suspendat: un marcaj la secunda 5 urmat de o așteptare
-de 3 secunde reia înregistrarea de la secunda 5, după aproximativ 8 secunde reale.
-Fiecare marcaj are propriul timeout. Marcajele sunt procesate în ordine, inclusiv
-la început/final și când o iterație întârzie. STOP întrerupe așteptarea fără reluare.
-Telemetria afișează pipeline-ul, durata și rezultatul `TAG DETECTED` sau `TIMEOUT`.
+Dacă HIVE-ul este `ABSENT` mai devreme decât în înregistrare, replay-ul sare peste
+ciclurile rămase și execută segmentul de trecere înregistrat. Dacă HIVE-ul este încă
+`PRESENT` când înregistrarea ar trece pe partea opusă, se repetă cel mai recent
+ciclu care revine în aceeași poziție, apoi se verifică din nou. Sunt permise maximum
+două repetări suplimentare la același punct de decizie și numai dacă segmentul încape
+în timpul AUTO.
+
+Un salt adaptiv este acceptat numai dacă poziția reală este suficient de aproape de
+poziția de început înregistrată. Nu se sare direct la poziția finală și nu se
+resetează localizarea; se redă întregul segment compatibil, cu propriul timp local.
 
 ### Adaptări față de FTC_TestRobot
 
 Primele 21 de coloane urmează formatul referinței. `AimingAtBlue` identifică
-alianța recorderului; coloanele istorice A/B păstrează apăsările X/O, dar replay-ul
-folosește câmpurile explicite ale shooter-ului, fără reinterpretarea fișierelor vechi.
-Sunt adăugate șapte coloane:
-`IntakePower,TransferPower,AimPipeline,PoseReset,WaitForAprilTag,ShooterEnabled,ShooterTargetVelocity`.
-`WaitForAprilTag` este `1` numai în cadrul apăsării R3, altfel `0`.
+alianța recorderului; comenzile A/B sunt păstrate ca date, fără să adauge funcții
+care nu există în TeleOp-ul Biobuzz. Sunt adăugate cinci coloane:
+`IntakePower,TransferPower,AimPipeline,PoseReset,CheckpointId`.
+`CheckpointId` este `0` pe cadrele normale și crește automat la fiecare R3.
 
 Replay-ul folosește aceeași interpolare și aceiași coeficienți inițiali P/D din
 referință; aceștia sunt declarați la începutul `ReplayOp.java`. Nu există un
 controler de replay separat. Autoaim-ul folosește direct `DriveController`, cu
 ținte după alianță, selecție automată după Y și Limelight cu revenire la odometrie.
 
-Pe robotul actual, `Constants.TRANSFER_ENABLED = false`, deoarece motorul nu este
-montat. Când îl montezi, configurează numele `transfer` și activează opțiunea
-înainte de INIT. Un CSV care comandă transferul este refuzat dacă acesta este
-oprit din configurația codului.
+Înregistrarea transferului urmează `Constants.TRANSFER_ENABLED`. Un CSV care comandă
+transferul este refuzat atunci când transferul este dezactivat în cod.
 
 Fișierele vechi de 18 coloane din implementarea anterioară trebuie reînregistrate;
-nu sunt interpretate ca noul format de 28 de coloane. Și traseele de 21 de coloane
+nu sunt interpretate ca noul format de 26 de coloane. Și traseele de 21 de coloane
 din FTC_TestRobot trebuie reînregistrate pentru mecanismele Biobuzz.
-Fișierele Biobuzz de 25 și 26 de coloane rămân compatibile, cu shooter-ul oprit.
-Cele de 25 de coloane nu au puncte de așteptare. Antetul și lățimea rândurilor
-trebuie să corespundă aceluiași format; recorderul scrie întotdeauna 28 de coloane.
+Fișierele Biobuzz existente de 25 de coloane rămân compatibile, fără checkpoint-uri.
+Formatul temporar `WaitForAprilTag` de 26 de coloane este convertit la încărcare în
+checkpoint-uri consecutive. Recorderul nou scrie întotdeauna `CheckpointId`.
+
+Fiecare pereche concretă Recorder/Replay poate transmite constructorului propriul
+nume fix de fișier, de exemplu `super(robot, true, "recorded_auto_1.csv")` și
+`super(true, "recorded_auto_1.csv")`. Astfel fiecare auto are propriul OpMode și
+propriul CSV; nu există sloturi selectate în INIT.
 
 Recorderul verifică rândul înainte de scriere; o valoare nevalidă de la senzori
 oprește înregistrarea cu `FAILED`, păstrând cadrele deja scrise. Replay-ul poate
@@ -128,116 +130,14 @@ folosit cache MANUAL. Portul PsiKit rămâne 5801, separat de Limelight Proxy pe
 ./gradlew :TeamCode:testDebugUnitTest :TeamCode:assembleDebug
 ```
 
-Testele verifică citirea fișierelor reale, ambele formate CSV, ordinea cadrelor,
-datele invalide, alegerea alianței și transferul opțional. Testele cu timp simulat
-verifică suspendarea timpului, detecția imediată/întârziată, timeout-ul de 3 secunde
-și marcajele multiple, inclusiv la început/final și în iterații întârziate.
-Testele Limelight verifică pipeline-ul, prezența fiducialelor și vechimea rezultatelor.
+Testele verifică citirea fișierelor, compatibilitatea formatelor, ordinea cadrelor,
+checkpoint-urile consecutive și derivarea ciclurilor/trecerilor după poziție.
+Testele Limelight verifică diferența dintre tag prezent, cadru proaspăt fără tag și
+camera/pipeline-ul indisponibil.
 
-Pe robot, verifică pentru ambele alianțe oprirea tuturor motoarelor la marcaj,
-relansarea când apare tag-ul corect, continuarea după 3 secunde fără tag și STOP
-în timpul așteptării. Verifică și alegerea ambelor coșuri, cu și fără L2 activ în
-înregistrare. Precizia pe teren se verifică pe robot; compilarea și testele JVM
-nu pot confirma odometria sau alunecarea.
-
-## Shooter: viteză PIDF și calibrare
-
-Configurează două motoare de același tip în FTC, numite `shooter` și `backspin`,
-cu encoderele conectate. Ambele folosesc `RUN_USING_ENCODER` și `setVelocity()` în **ticks/s**.
-Bucla PIDF rulează pe hub: eroarea de viteză cere accelerare la pornire și corecție
-atunci când o minge încetinește roata. Performanța depinde de motor, alimentare și
-reglaj; nu este garantată de simpla activare a modului cu encoder.
-
-**X pornește și memorează starea**, fără menținerea butonului. **O oprește** și are
-prioritate față de X. Comenzile pornesc/opresc simultan shooter-ul și backspin-ul.
-STOP, finalul replay-ului și erorile opresc comenzile ambelor motoare.
-La oprire motoarele sunt în `FLOAT`: roțile continuă să se învârtă din inerție.
-Alimentarea mingilor prin intake/transfer rămâne comandată de bumpere.
-
-### Backspin: diametre și transmisie
-
-`SHOOTER_WHEEL_DIAMETER_CM = 6` și `BACKSPIN_WHEEL_DIAMETER_CM = 2.5`
-sunt diametrele roților. Pentru viteze periferice egale, controlerul calculează:
-
-`backspin ticks/s = shooter ticks/s × (6 / 2.5) × (BACKSPIN_GEAR_RATIO / SHOOTER_GEAR_RATIO)`
-
-Ambele rapoarte sunt definite ca **rotații ale motorului pentru o rotație a roții**.
-Valoarea inițială `1` presupune transmisie 1:1. De exemplu, o transmisie care face
-roata să se rotească de două ori la o rotație a motorului are raportul `0.5`.
-Cu ambele rapoarte `1`, la 1000 ticks/s pentru shooter se cer 2400 ticks/s pentru
-backspin. Formula în ticks/s presupune același tip de motor și encoder configurat
-pentru ambele motoare. Actualizează rapoartele după modificarea mecanică a transmisiei;
-rapoartele și diametrele sunt citite la fiecare actualizare. Valori nefinite sau
-nepozitive ori o viteză calculată invalidă opresc ambele motoare.
-
-`BACKSPIN_REVERSED = true` inversează sensul backspin-ului la INIT. Verifică montajul:
-suprafețele ambelor roți care ating mingea trebuie să se deplaseze spre ieșire.
-Dacă transmisia/montajul inversează deja sensul, schimbă valoarea și repetă INIT.
-Vitezele afișate sunt pozitive în sensul configurat al fiecărui motor.
-
-Vitezele periferice egale sunt punctul de pornire pentru anularea spinului;
-alunecarea și deformarea roților cer verificare practică. Controlerul nu verifică
-limita de turație a motorului: transmisia trebuie să permită viteza cerută.
-Telemetria și logurile PsiKit includ viteza cerută/măsurată, eroarea și puterea
-backspin-ului. Reglajul PIDF este separat prin `BACKSPIN_CUSTOM_PIDF_ENABLED` și
-`BACKSPIN_KP/KI/KD/KF`, cu aceleași reguli de validare și aplicare la INIT ca la shooter.
-
-### Cele trei puncte din Constants
-
-| Distanță | Viteză țintă |
-| --- | --- |
-| `SHOOTER_DISTANCE_1_CM = 100` | `SHOOTER_VELOCITY_1 = 0` |
-| `SHOOTER_DISTANCE_2_CM = 200` | `SHOOTER_VELOCITY_2 = 0` |
-| `SHOOTER_DISTANCE_3_CM = 300` | `SHOOTER_VELOCITY_3 = 0` |
-
-Valorile zero sunt intenționat necalibrate: shooter-ul nu pornește până când toate
-cele trei viteze sunt finite și pozitive, iar distanțele finite, nenegative și strict
-crescătoare. Completează viteze potrivite motorului și transmisiei, apoi ajustează
-fiecare punct prin probe la distanța respectivă. Sunt ticks ai encoderului motorului,
-nu rotații ale roții. Conversia din RPM ale motorului este
-`ticks/s = RPM × ticks_per_motor_revolution / 60`; pentru RPM ale roții trebuie
-inclus și raportul transmisiei.
-
-Distanța este cea plană de la poziția robotului la coșul selectat automat după Y,
-folosind coordonatele alianței și conversia inch × 2,54. Funcționează și fără L2.
-Între puncte se interpolează liniar. De exemplu, dacă setezi 1000 ticks/s la 100 cm
-și 1500 ticks/s la 200 cm, la 150 cm comanda devine 1250 ticks/s. Sub/peste capetele
-tabelului se folosește viteza primului/ultimului punct. Aceste numere sunt exemple,
-nu valori calibrate pentru robot.
-
-O poziție/țintă invalidă sau o calibrare invalidă anulează pornirea. După remediere,
-apasă din nou X. Telemetria afișează cauza, distanța, viteza cerută/măsurată, eroarea
-și puterea; aceleași date sunt înregistrate prin PsiKit în TeleOp/Recorder.
-
-### Reglarea PIDF
-
-Inițial, `SHOOTER_CUSTOM_PIDF_ENABLED = false` păstrează coeficienții impliciți ai
-motorului configurat în FTC. Pentru reglaj personalizat, completează
-`SHOOTER_KP`, `SHOOTER_KI`, `SHOOTER_KD`, `SHOOTER_KF` cu valori finite,
-nenegative și activează opțiunea **înainte de INIT**. Coeficienții sunt aplicați la
-INIT; modificarea lor cere STOP și un nou INIT. Zerourile inițiale nu reprezintă
-un reglaj personalizat funcțional.
-
-Verifică întâi sensul motorului și citirea encoderului. Reglează F pentru apropierea
-de viteza cerută în regim stabil, apoi P pentru recuperare fără oscilații; adaugă
-I/D numai dacă măsurătorile justifică acest lucru. Verifică timpul de accelerare,
-viteza stabilă, recuperarea după lansări și comportamentul la tensiuni diferite.
-
-### Shooter în recorder/replay
-
-`ShooterEnabled` este strict 0/1. `ShooterTargetVelocity` este pozitiv și finit când
-este pornit, zero când este oprit. Pornirea/oprirea forțează înregistrarea imediată;
-actualizările de viteză după distanță folosesc intervalul normal de 20 ms.
-
-Replay-ul folosește viteza comandată înregistrată, independent de calibrarea curentă
-a distanțelor. PIDF-ul curent menține acea viteză; nu se reproduce puterea variabilă
-și nu se aplică suplimentar compensarea de tensiune a transmisiei robotului.
-Backspin-ul se calculează din viteza înregistrată a shooter-ului și din diametrele/
-rapoartele curente; nu adaugă coloane CSV. Schimbarea transmisiei/configurației
-schimbă astfel viteza motorului de backspin și pentru înregistrările existente.
-Viteza se interpolează numai între două cadre pornite, fără a anticipa pornirea,
-oprirea, resetarea poziției sau un marcaj R3. În pauzele R3, hub-ul continuă PIDF-ul
-la viteza anterioară; intake-ul și transferul sunt oprite.
+Pe robot, verifică progresia normală, tip-ul devreme, tip-ul întârziat, repetarea
+unui ciclu, camera indisponibilă și checkpoint-uri în afara toleranței. Precizia pe
+teren se verifică pe robot; testele JVM nu pot confirma odometria sau alunecarea.
 
 ## TeamCode Module
 
