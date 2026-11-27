@@ -91,6 +91,8 @@ Implementarea urmează structura din `FTC_TestRobot`:
   CSV-ul și închide writer-ul la oprire.
 - `opmodes/autonomous/ReplayOp.java`: `LinearOpMode` cu încărcare CSV, așteptare
   PLAY, bucla de interpolare/corecție din referință și oprire în `finally`.
+- `opmodes/autonomous/ReplayTimeline.java`: ordinea cadrelor și timpul redării,
+  înghețat cât timp se așteaptă un AprilTag.
 - `utils/RecordingFormat.java`: antetul CSV, numele fișierelor și modurile de condus.
 
 Cele patru clase Blue/Red Recorder/Replay sunt doar puncte de intrare în Driver
@@ -148,7 +150,7 @@ Pentru o origine nouă, înregistrează din nou traseul.
 La terminarea unui replay pornit cu PLAY, inclusiv la STOP înainte de final,
 se salvează ultima poziție măsurată de follower: X, Y și heading în radiani.
 Se folosește estimarea reală a odometriei, nu destinația din ultimul rând CSV;
-această diferență contează dacă replay-ul are erori sau a ales segmente adaptive.
+această diferență contează dacă replay-ul are erori sau este oprit înainte de final.
 
 Fișierul este `lastPose.txt` în `Constants.RECORDING_DIRECTORY`, implicit
 `/sdcard/lastPose.txt`, compatibil cu vechiul format de trei linii. O salvare
@@ -180,63 +182,76 @@ R1/L1 țin intake-ul înainte/invers, iar eliberarea bumperelor îl oprește.
 Transferul urmează bumperele numai când este montat și activat.
 L3 resetează poziția; evenimentul este înregistrat și reprodus.
 
-### R3: checkpoint-uri numerotate și segmente adaptive
+### R3: așteptare AprilTag în redarea cronologică
 
-În recorder, R3 scrie automat checkpoint-urile `1, 2, 3...`. Menținerea butonului
-apăsat produce un singur checkpoint. Pune checkpoint-urile în pozițiile de tragere,
-**după ce tragerea/ciclul s-a terminat și imediat înainte de plecare**. Astfel,
-checkpoint-ul este punctul de decizie dintre încă un ciclu și trecerea pe partea
-opusă. Pozițiile repetate de pe aceeași parte trebuie înregistrate la maximum
-câțiva inch și câteva grade una de alta.
+În recorder, fiecare apăsare R3 marchează un cadru cu `WaitForAprilTag=1`.
+Conducerea și mecanismele continuă normal în timpul înregistrării. Ținerea
+butonului apăsat produce un singur marcaj.
 
-La încărcare, replay-ul transformă intervalele dintre checkpoint-uri în segmente
-copil ale aceluiași CSV. Nu există nume sau număr fix de checkpoint-uri:
+În replay, cadrele sunt executate o singură dată, în ordinea înregistrată.
+La marcaj, drivetrain-ul se oprește cu BRAKE, iar intake-ul și transferul se
+opresc. Timpul înregistrării îngheață: pauza nu consumă cadrele următoare.
+Camera caută un AprilTag proaspăt în pipeline-ul selectat după alianța și
+poziția Y din cadru. Redarea continuă de la marcaj imediat după detectare sau
+după maximum **3 secunde**, chiar dacă tag-ul/camera nu este disponibil.
+Nu există alegere, sărire sau repetare adaptivă a segmentelor.
 
-- un segment care începe și se termină în aceeași poziție este un ciclu repetabil;
-- primul segment viitor compatibil care termină în altă poziție este trecerea spre
-  cealaltă parte;
-- porțiunea de la început până la checkpoint-ul 1 și porțiunea după ultimul
-  checkpoint rămân liniare.
+Shooter-ul și backspin-ul păstrează turațiile de dinaintea marcajului pe durata
+pauzei. Hood-ul continuă să urmărească distanța curentă prin controlerul actual.
+Comenzile din cadrul marcat se aplică după reluare; un marcaj în primul cadru
+nu pornește motoarele înainte de încheierea așteptării. Marcajele nu sunt
+sărite nici dacă o iterație lentă depășește momentul lor sau finalul înregistrării.
 
-La fiecare checkpoint, robotul oprește drivetrain-ul și mecanismele, selectează
-pipeline-ul după alianță și Y-ul checkpoint-ului și eșantionează camera timp de
-maximum 0,6 s. Două cadre proaspete cu tag înseamnă `PRESENT`, iar trei cadre
-proaspete fără tag înseamnă `ABSENT`. Lipsa totală a unor cadre proaspete este
-`UNAVAILABLE`, caz în care se urmează ordinea originală a înregistrării.
+### Shooter, backspin și hood
 
-Dacă HIVE-ul este `ABSENT` mai devreme decât în înregistrare, replay-ul sare peste
-ciclurile rămase și execută segmentul de trecere înregistrat. Dacă HIVE-ul este încă
-`PRESENT` când înregistrarea ar trece pe partea opusă, se repetă cel mai recent
-ciclu care revine în aceeași poziție, apoi se verifică din nou. Sunt permise maximum
-două repetări suplimentare la același punct de decizie și numai dacă segmentul încape
-în timpul AUTO.
+Recorderul salvează starea pornit/oprit și turațiile țintă ale ambelor motoare,
+în ticks/s. Replay-ul interpolează separat turațiile shooter-ului și
+backspin-ului între cadre active consecutive. Nu interpolează peste opriri,
+resetări de poziție sau marcaje de așteptare. Oprirea shooter-ului oprește
+ambele motoare și aduce hood-ul la unghiul neutru.
 
-Un salt adaptiv este acceptat numai dacă poziția reală este suficient de aproape de
-poziția de început înregistrată. Nu se sare direct la poziția finală și nu se
-resetează localizarea; se redă întregul segment compatibil, cu propriul timp local.
+Turațiile salvate sunt păstrate chiar dacă transmisia sau calibrarea vitezelor
+este schimbată ulterior. Hood-ul nu are o coloană în CSV: folosește distanța
+curentă și calibrarea actuală `SHOOTER_HOOD_*`, ca în TeleOp. Unghiul său este
+calculat independent de turațiile înregistrate. Cu distanță invalidă, hood-ul
+revine la neutru; o calibrare invalidă a unghiurilor oprește ambele motoare,
+conform comportamentului actual al `ShooterController`.
 
 ### Adaptări față de FTC_TestRobot
 
 Primele 21 de coloane urmează formatul referinței. `AimingAtBlue` identifică
 alianța recorderului; comenzile A/B sunt păstrate ca date, fără să adauge funcții
-care nu există în TeleOp-ul Biobuzz. Sunt adăugate cinci coloane:
-`IntakePower,TransferPower,AimPipeline,PoseReset,CheckpointId`.
-`CheckpointId` este `0` pe cadrele normale și crește automat la fiecare R3.
+care nu există în TeleOp-ul Biobuzz. Sunt adăugate opt coloane:
+`IntakePower,TransferPower,AimPipeline,PoseReset,WaitForAprilTag,`
+`ShooterEnabled,ShooterTargetVelocity,BackspinTargetVelocity`.
+Noul CSV are **29 de coloane**. `WaitForAprilTag` este `0` pe cadrele normale
+și `1` numai pe cadrul în care a fost apăsat R3.
 
 Replay-ul folosește aceeași interpolare și aceiași coeficienți inițiali P/D din
 referință; aceștia sunt declarați la începutul `ReplayOp.java`. Nu există un
 controler de replay separat. Autoaim-ul folosește direct `DriveController`, cu
 ținte după alianță, selecție automată după Y și Limelight cu revenire la odometrie.
+Se păstrează corecția actuală de autoaim: când țintirea este activă, rotația
+este comandată de ținta live în toate modurile de condus, fără a fi contrazisă
+de orientarea înregistrată. Fără autoaim, se aplică rotația și corecția din replay.
 
 Înregistrarea transferului urmează `Constants.TRANSFER_ENABLED`. Un CSV care comandă
 transferul este refuzat atunci când transferul este dezactivat în cod.
 
-Fișierele vechi de 18 coloane din implementarea anterioară trebuie reînregistrate;
-nu sunt interpretate ca noul format de 26 de coloane. Și traseele de 21 de coloane
-din FTC_TestRobot trebuie reînregistrate pentru mecanismele Biobuzz.
-Fișierele Biobuzz existente de 25 de coloane rămân compatibile, fără checkpoint-uri.
-Formatul temporar `WaitForAprilTag` de 26 de coloane este convertit la încărcare în
-checkpoint-uri consecutive. Recorderul nou scrie întotdeauna `CheckpointId`.
+Compatibilitatea înregistrărilor:
+
+- 29 de coloane, cu `WaitForAprilTag`, shooter și backspin: formatul scris acum.
+- 28 de coloane, cu `WaitForAprilTag,ShooterEnabled,ShooterTargetVelocity`:
+  formatul de dinainte de merge; backspin-ul este calculat la încărcare din
+  turația shooter-ului și diametrele/rapoartele actuale ale transmisiei.
+- 26 de coloane, cu `WaitForAprilTag`: marcajele sunt păstrate; shooter-ul și
+  backspin-ul rămân oprite, deoarece fișierul nu conține comenzile lor.
+- 25 de coloane: compatibil, fără așteptări și fără comenzi shooter/backspin.
+- Formatele cu `CheckpointId`, inclusiv cel de 28 de coloane introdus după
+  merge: **trebuie reînregistrate**. Antetul lor este refuzat explicit, pentru
+  a nu confunda checkpoint-urile adaptive cu marcajele AprilTag.
+- Formatele vechi de 18 coloane și traseele FTC_TestRobot de 21 de coloane:
+  trebuie reînregistrate pentru mecanismele Biobuzz.
 
 Fiecare pereche concretă Recorder/Replay poate transmite constructorului propriul
 nume fix de fișier, de exemplu `super(robot, true, "recorded_auto_1.csv")` și
@@ -264,13 +279,19 @@ folosit cache MANUAL. Portul PsiKit rămâne 5801, separat de Limelight Proxy pe
 ```
 
 Testele verifică citirea fișierelor, compatibilitatea formatelor, ordinea cadrelor,
-checkpoint-urile consecutive și derivarea ciclurilor/trecerilor după poziție.
-Testele Limelight verifică diferența dintre tag prezent, cadru proaspăt fără tag și
-camera/pipeline-ul indisponibil.
+înghețarea timpului la marcaje, reluarea după detectare/timeout și marcajele de la
+început/final sau depășite de o iterație lentă. Testele de integrare încarcă un
+CSV și verifică turațiile comandate către ambele motoare și poziția servo-ului
+hood, inclusiv în timpul pauzelor și la oprire. Testele Limelight verifică
+prospețimea cadrelor și pipeline-ul.
 
-Pe robot, verifică progresia normală, tip-ul devreme, tip-ul întârziat, repetarea
-unui ciclu, camera indisponibilă și checkpoint-uri în afara toleranței. Precizia pe
-teren se verifică pe robot; testele JVM nu pot confirma odometria sau alunecarea.
+Pe robot, înregistrează un traseu nou cu pornirea/opririle shooter-ului,
+backspin activ, schimbări de distanță pentru hood și un marcaj R3. La replay,
+verifică oprirea drivetrain-ului/intake-ului/transferului la marcaj, păstrarea
+turațiilor anterioare și reluarea de la același moment după tag sau după 3 s
+fără tag. Verifică și STOP în timpul pauzei: ambele motoare trebuie oprite,
+hood-ul la neutru și poziția finală salvată. Precizia deplasării, calibrarea
+unghiurilor și aruncarea trebuie validate fizic; testele JVM nu măsoară robotul.
 
 ## TeamCode Module
 

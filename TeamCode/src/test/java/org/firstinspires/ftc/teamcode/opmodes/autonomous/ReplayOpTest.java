@@ -13,7 +13,6 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.util.List;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.nio.file.Files;
 
 public class ReplayOpTest {
@@ -23,20 +22,6 @@ public class ReplayOpTest {
         return time + ",0.2,0.2,0.2,0.2,9,9,1.5708,13,0.4,-0.2,0.1,0,0,0,10,0,0,1,0,"
                 + (blue ? 1 : 0) + "," + intake + "," + transfer + ","
                 + (blue ? 3 : 1) + "," + (reset ? 1 : 0) + ",0";
-    }
-
-    private String checkpoint(String row, int checkpointId) {
-        return row.substring(0, row.lastIndexOf(',') + 1) + checkpointId;
-    }
-
-    private ReplayOp.RobotFrame checkpointFrame(
-            double time, int checkpointId, double x, double y, double heading) {
-        String[] values = checkpoint(
-                row(time, true, 0, 0, false), checkpointId).split(",");
-        values[5] = Double.toString(x);
-        values[6] = Double.toString(y);
-        values[7] = Double.toString(heading);
-        return new ReplayOp.RobotFrame(values);
     }
 
     private File write(String header, String... rows) throws IOException {
@@ -51,7 +36,7 @@ public class ReplayOpTest {
     @Test public void readsFlushedCsvBeforeWriterIsClosed() throws Exception {
         File file = directory.newFile();
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(file))) {
-            writer.write(RecordingFormat.CHECKPOINT_HEADER + "\n");
+            writer.write(RecordingFormat.WAIT_HEADER + "\n");
             writer.write(row(0, true, 0, 0, false) + "\n");
             writer.write(row(0.02, true, -1, 0, true) + "\n");
             writer.flush();
@@ -63,7 +48,7 @@ public class ReplayOpTest {
     }
 
     @Test public void redAllianceAndTransferAreLoaded() throws Exception {
-        File file = write(RecordingFormat.CHECKPOINT_HEADER,
+        File file = write(RecordingFormat.WAIT_HEADER,
                 row(0, false, 1, -1, false), row(0.02, false, 0, 0, false));
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, false, true);
         assertFalse(frames.get(0).aimingAtBlue);
@@ -79,7 +64,7 @@ public class ReplayOpTest {
     }
 
     @Test public void rejectsWrongAllianceAndAbsentRequiredTransfer() throws Exception {
-        File file = write(RecordingFormat.CHECKPOINT_HEADER,
+        File file = write(RecordingFormat.WAIT_HEADER,
                 row(0, true, 0, 1, false), row(0.02, true, 0, 0, false));
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, false, true));
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
@@ -87,15 +72,15 @@ public class ReplayOpTest {
 
     @Test public void rejectsOldFormatAndTruncatedRecording() throws Exception {
         File old = write("Time,X,Y", "0,9,9");
-        File truncated = write(RecordingFormat.CHECKPOINT_HEADER, row(0, true, 0, 0, false), "0.02,9");
+        File truncated = write(RecordingFormat.WAIT_HEADER, row(0, true, 0, 0, false), "0.02,9");
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(old, true, false));
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(truncated, true, false));
     }
 
     @Test public void rejectsBackwardTimeAndNoActiveRecording() throws Exception {
-        File backwards = write(RecordingFormat.CHECKPOINT_HEADER,
+        File backwards = write(RecordingFormat.WAIT_HEADER,
                 row(1, true, 0, 0, false), row(0, true, 0, 0, false));
-        File empty = write(RecordingFormat.CHECKPOINT_HEADER);
+        File empty = write(RecordingFormat.WAIT_HEADER);
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(backwards, true, false));
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(empty, true, false));
     }
@@ -103,13 +88,13 @@ public class ReplayOpTest {
     @Test public void rejectsNonFiniteVelocityBeforeDriving() throws Exception {
         String[] bad = row(0.02, true, 0, 0, false).split(",");
         bad[15] = "NaN";
-        File file = write(RecordingFormat.CHECKPOINT_HEADER, row(0, true, 0, 0, false),
+        File file = write(RecordingFormat.WAIT_HEADER, row(0, true, 0, 0, false),
                 String.join(",", bad), row(0.04, true, 0, 0, false));
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
     }
 
     @Test public void recoversOneTruncatedFinalRowWithoutChangingTheFile() throws Exception {
-        File file = write(RecordingFormat.CHECKPOINT_HEADER,
+        File file = write(RecordingFormat.WAIT_HEADER,
                 row(0, true, 0, 0, false), row(0.02, true, 0, 0, false));
         try (FileWriter writer = new FileWriter(file, true)) {
             writer.write("0.04,0.2,0.2,0.2"); // Interrupted write: no remaining columns or newline.
@@ -126,7 +111,7 @@ public class ReplayOpTest {
     @Test public void recoversOneFinalRowWithNonFiniteSensorValue() throws Exception {
         String[] invalid = row(0.04, true, 0, 0, false).split(",");
         invalid[17] = "NaN";
-        File file = write(RecordingFormat.CHECKPOINT_HEADER,
+        File file = write(RecordingFormat.WAIT_HEADER,
                 row(0, true, 0, 0, false), row(0.02, true, 0, 0, false),
                 String.join(",", invalid));
         List<String> warnings = new ArrayList<>();
@@ -135,7 +120,7 @@ public class ReplayOpTest {
     }
 
     @Test public void keepsCompleteFinalRowEvenWithoutNewline() throws Exception {
-        File file = write(RecordingFormat.CHECKPOINT_HEADER,
+        File file = write(RecordingFormat.WAIT_HEADER,
                 row(0, true, 0, 0, false), row(0.02, true, 0, 0, false));
         try (FileWriter writer = new FileWriter(file, true)) {
             writer.write(row(0.04, true, 0, 0, false));
@@ -147,7 +132,7 @@ public class ReplayOpTest {
 
     @Test public void rejectsTruncatedRowInMiddleAndMultipleBrokenFinalRows() throws Exception {
         for (String following : new String[]{row(0.06, true, 0, 0, false), "0.06,9"}) {
-            File file = write(RecordingFormat.CHECKPOINT_HEADER,
+            File file = write(RecordingFormat.WAIT_HEADER,
                     row(0, true, 0, 0, false), row(0.02, true, 0, 0, false),
                     "0.04,9", following);
             assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
@@ -157,7 +142,7 @@ public class ReplayOpTest {
     @Test public void rejectsWrongAllianceAndUnavailableTransferEvenOnFinalRow() throws Exception {
         for (String last : new String[]{row(0.04, false, 0, 0, false),
                 row(0.04, true, 0, 1, false)}) {
-            File file = write(RecordingFormat.CHECKPOINT_HEADER,
+            File file = write(RecordingFormat.WAIT_HEADER,
                     row(0, true, 0, 0, false), row(0.02, true, 0, 0, false), last);
             assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
         }
@@ -167,15 +152,15 @@ public class ReplayOpTest {
         for (int column : new int[]{5, 8, 15, 17}) {
             String[] values = row(0, true, 0, 0, false).split(",");
             values[column] = "NaN";
-            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values, values.length));
+            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values, RecordingFormat.WAIT_COLUMN_COUNT));
         }
         String[] invalidVoltage = row(0, true, 0, 0, false).split(",");
         invalidVoltage[8] = "0";
-        assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(invalidVoltage, invalidVoltage.length));
+        assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(invalidVoltage, RecordingFormat.WAIT_COLUMN_COUNT));
     }
 
     @Test public void manualFeedforwardMatchesRecordedSticks() throws Exception {
-        File file = write(RecordingFormat.CHECKPOINT_HEADER,
+        File file = write(RecordingFormat.WAIT_HEADER,
                 row(0, true, 0, 0, false), row(0.02, true, 0, 0, false));
         ReplayOp.RobotFrame frame = ReplayOp.loadRecording(file, true, false).get(0);
         // Commands are preserved even for field-centric driving; the loop chooses the frame.
@@ -185,70 +170,49 @@ public class ReplayOpTest {
         assertTrue(frame.fieldCentric);
     }
 
-    @Test public void readsLegacy25ColumnRecordingWithoutCheckpoints() throws Exception {
+    @Test public void readsLegacy25ColumnRecordingWithoutWaitMarkers() throws Exception {
         String first = row(0, true, 0, 0, false);
         String second = row(0.02, true, -1, 0, true);
         File file = write(RecordingFormat.LEGACY_HEADER,
                 first.substring(0, first.lastIndexOf(',')),
                 second.substring(0, second.lastIndexOf(',')));
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
-        assertEquals(0, frames.get(0).checkpointId);
-        assertEquals(0, frames.get(1).checkpointId);
+        assertFalse(frames.get(0).waitForAprilTag);
+        assertFalse(frames.get(1).waitForAprilTag);
         assertTrue(frames.get(1).poseReset);
         assertEquals(-1, frames.get(1).intakePower, 0);
     }
 
-    @Test public void loadsAutomaticallyNumberedCheckpointsAlongsideMechanismCommands() throws Exception {
+    @Test public void loadsMultipleWaitMarkersAlongsideMechanismCommands() throws Exception {
         String first = row(0, true, 1, 0, false);
         String last = row(0.04, true, -1, 0, false);
-        File file = write(RecordingFormat.CHECKPOINT_HEADER,
-                checkpoint(first, 1),
+        File file = write(RecordingFormat.WAIT_HEADER,
+                first.substring(0, first.length() - 1) + "1",
                 row(0.02, true, 0, 0, false),
-                checkpoint(last, 2));
+                last.substring(0, last.length() - 1) + "1");
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
-        assertEquals(1, frames.get(0).checkpointId);
-        assertEquals(0, frames.get(1).checkpointId);
-        assertEquals(2, frames.get(2).checkpointId);
+        assertTrue(frames.get(0).waitForAprilTag);
+        assertFalse(frames.get(1).waitForAprilTag);
+        assertTrue(frames.get(2).waitForAprilTag);
         assertEquals(1, frames.get(0).intakePower, 0);
         assertEquals(-1, frames.get(2).intakePower, 0);
     }
 
-    @Test public void rejectsInvalidCheckpointIdsBeforeRecordingAndInsideReplay() throws Exception {
-        for (String flag : new String[]{"-1", "0.5", "1.0", "true", "", "NaN"}) {
+    @Test public void rejectsInvalidWaitMarkersBeforeRecordingAndInsideReplay() throws Exception {
+        for (String flag : new String[]{"-1", "2", "0.5", "1.0", "true", "", "NaN"}) {
             String[] values = row(0.02, true, 0, 0, false).split(",", -1);
             values[25] = flag;
-            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values, values.length));
-            File file = write(RecordingFormat.CHECKPOINT_HEADER, row(0, true, 0, 0, false),
+            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values, RecordingFormat.WAIT_COLUMN_COUNT));
+            File file = write(RecordingFormat.WAIT_HEADER, row(0, true, 0, 0, false),
                     String.join(",", values), row(0.04, true, 0, 0, false));
             assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
         }
     }
 
-    @Test public void rejectsSkippedOrRepeatedCheckpointIds() throws Exception {
-        for (int invalidSecond : new int[]{1, 3}) {
-            File file = write(RecordingFormat.CHECKPOINT_HEADER,
-                    checkpoint(row(0, true, 0, 0, false), 1),
-                    checkpoint(row(0.02, true, 0, 0, false), invalidSecond),
-                    row(0.04, true, 0, 0, false));
-            assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
-        }
-    }
-
-    @Test public void convertsProofOfConceptWaitMarkersIntoNumberedCheckpoints() throws Exception {
-        File file = write(RecordingFormat.WAIT_HEADER,
-                checkpoint(row(0, true, 0, 0, false), 1),
-                row(0.02, true, 0, 0, false),
-                checkpoint(row(0.04, true, 0, 0, false), 1));
-        List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
-        assertEquals(1, frames.get(0).checkpointId);
-        assertEquals(0, frames.get(1).checkpointId);
-        assertEquals(2, frames.get(2).checkpointId);
-    }
-
     @Test public void requiresRowWidthToMatchHeader() throws Exception {
         String fullRow = row(0, true, 0, 0, false);
         String legacyRow = fullRow.substring(0, fullRow.lastIndexOf(','));
-        File newHeader = write(RecordingFormat.CHECKPOINT_HEADER, legacyRow, legacyRow);
+        File newHeader = write(RecordingFormat.WAIT_HEADER, legacyRow, legacyRow);
         File oldHeader = write(RecordingFormat.LEGACY_HEADER, fullRow, fullRow);
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(newHeader, true, false));
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(oldHeader, true, false));
@@ -265,82 +229,166 @@ public class ReplayOpTest {
             }
         }
     }
-
-    @Test public void derivesReturnCyclesAndForwardSwitchFromCheckpointGeometry() {
-        ReplayOp.CheckpointPlan plan = new ReplayOp.CheckpointPlan(Arrays.asList(
-                checkpointFrame(1, 1, 20, 40, 1.5),
-                checkpointFrame(5, 2, 21, 40.5, 1.52),
-                checkpointFrame(9, 3, 19.5, 39.5, 1.48),
-                checkpointFrame(12, 4, 120, 90, -1.5)));
-
-        assertEquals(4, plan.checkpointCount());
-        assertFalse(plan.nextLeavesCurrentPosition(0));
-        assertTrue(plan.nextLeavesCurrentPosition(2));
-
-        ReplayOp.CheckpointSegment earlySwitch = plan.findNextSwitch(0);
-        assertEquals(3, earlySwitch.startId);
-        assertEquals(4, earlySwitch.endId);
-
-        ReplayOp.CheckpointSegment repeat = plan.findLatestReturnCycle(2);
-        assertEquals(2, repeat.startId);
-        assertEquals(3, repeat.endId);
+    private String shooterRow(double time, boolean enabled, double velocity, boolean wait, boolean reset) {
+        String[] values = row(time, true, 0, 0, reset).split(",");
+        values[25] = wait ? "1" : "0";
+        return String.join(",", values) + "," + (enabled ? 1 : 0) + "," + velocity
+                + "," + velocity * 2.4;
     }
 
-    @Test public void doesNotDeriveUnsafeSegmentsFromIncompatibleCheckpointPoses() {
-        ReplayOp.CheckpointPlan plan = new ReplayOp.CheckpointPlan(Arrays.asList(
-                checkpointFrame(1, 1, 20, 40, 1.5),
-                checkpointFrame(5, 2, 30, 40, 1.5),
-                checkpointFrame(9, 3, 40, 40, 1.5)));
-        assertNull(plan.findLatestReturnCycle(2));
-        assertNull(plan.findNextSwitch(2));
-    }
-    @Test public void loadsBothShooterVelocitiesAndStopsWithoutButtonEdges() throws Exception {
+    @Test public void loads29ColumnMotorSetpointsAndLeavesLegacyShooterOff() throws Exception {
         File file = write(RecordingFormat.HEADER,
-                row(0, true, 0, 0, false) + ",1700,4080",
-                checkpoint(row(0.02, true, 1, 0, false), 1) + ",1800,4320",
-                row(0.04, true, 0, 0, false) + ",0,0");
+                shooterRow(0, false, 0, false, false),
+                shooterRow(0.02, true, 1600, false, false),
+                shooterRow(0.04, false, 0, false, false));
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
-        assertEquals(1700, frames.get(0).shooterVelocity, 0);
-        assertEquals(4080, frames.get(0).backspinVelocity, 0);
-        assertEquals(1800, frames.get(1).shooterVelocity, 0);
-        assertEquals(4320, frames.get(1).backspinVelocity, 0);
-        assertEquals(1, frames.get(1).checkpointId);
-        assertEquals(0, frames.get(2).shooterVelocity, 0);
-        assertEquals(0, frames.get(2).backspinVelocity, 0);
-        assertFalse(frames.get(0).aPressed);
-    }
-
-    @Test public void oldCheckpointRecordingsKeepBothShooterMotorsOff() throws Exception {
-        File file = write(RecordingFormat.CHECKPOINT_HEADER,
-                row(0, true, 0, 0, false), row(0.02, true, 0, 0, false));
-        for (ReplayOp.RobotFrame frame : ReplayOp.loadRecording(file, true, false)) {
-            assertEquals(0, frame.shooterVelocity, 0);
-            assertEquals(0, frame.backspinVelocity, 0);
+        assertFalse(frames.get(0).shooterEnabled);
+        assertEquals(1600, frames.get(1).shooterTargetVelocity, 0);
+        assertEquals(3840, frames.get(1).backspinTargetVelocity, 0);
+        assertTrue(frames.get(1).shooterEnabled);
+        assertEquals(0, frames.get(2).shooterTargetVelocity, 0);
+        for (boolean legacy : new boolean[]{true, false}) {
+            String old = row(0, true, 0, 0, false);
+            String old2 = row(1, true, 0, 0, false);
+            if (legacy) {
+                old = old.substring(0, old.lastIndexOf(','));
+                old2 = old2.substring(0, old2.lastIndexOf(','));
+            }
+            List<ReplayOp.RobotFrame> oldFrames = ReplayOp.loadRecording(write(
+                    legacy ? RecordingFormat.LEGACY_HEADER : RecordingFormat.WAIT_HEADER,
+                    old, old2), true, false);
+            assertFalse(oldFrames.get(0).shooterEnabled);
+            assertEquals(0, oldFrames.get(1).shooterTargetVelocity, 0);
         }
     }
 
-    @Test public void rejectsInvalidShooterPairsAndMismatchedNewHeader() throws Exception {
-        String valid = row(0, true, 0, 0, false) + ",1000,2400";
-        for (String pair : new String[]{"-1,2400", "1000,-1", "NaN,2400",
-                "1000,Infinity", "0,2400", "1000,0"}) {
-            String invalid = row(0.02, true, 0, 0, false) + "," + pair;
-            assertThrows(NumberFormatException.class,
-                    () -> RecordingFormat.validateRow(invalid.split(",")));
-            File file = write(RecordingFormat.HEADER, valid, invalid,
-                    row(0.04, true, 0, 0, false) + ",0,0");
+    @Test public void rejectsInvalidShooterFieldsAndHeaderWidths() throws Exception {
+        for (String[] pair : new String[][]{{"2", "1000"}, {"1.0", "1000"},
+                {"1", "0"}, {"1", "-1"}, {"0", "1000"}, {"1", "NaN"},
+                {"1", "Infinity"}}) {
+            String[] values = shooterRow(0.02, true, 1000, false, false).split(",");
+            values[26] = pair[0]; values[27] = pair[1];
+            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values));
+            File file = write(RecordingFormat.HEADER,
+                    shooterRow(0, false, 0, false, false), String.join(",", values),
+                    shooterRow(0.04, false, 0, false, false));
             assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
         }
-        File missing = write(RecordingFormat.HEADER,
-                row(0, true, 0, 0, false), row(0.02, true, 0, 0, false));
-        assertThrows(IOException.class, () -> ReplayOp.loadRecording(missing, true, false));
+        File mismatch = write(RecordingFormat.HEADER,
+                row(0, true, 0, 0, false), row(1, true, 0, 0, false));
+        assertThrows(IOException.class, () -> ReplayOp.loadRecording(mismatch, true, false));
     }
 
+    @Test public void interpolatesOnlyContinuousEnabledShooterFrames() {
+        ReplayOp.RobotFrame on = new ReplayOp.RobotFrame(shooterRow(0, true, 1000, false, false).split(","));
+        ReplayOp.RobotFrame faster = new ReplayOp.RobotFrame(shooterRow(1, true, 2000, false, false).split(","));
+        ReplayOp.RobotFrame off = new ReplayOp.RobotFrame(shooterRow(1, false, 0, false, false).split(","));
+        assertEquals(1500, ReplayOp.interpolateShooterVelocity(on, faster, 0.5), 0);
+        assertEquals(1000, ReplayOp.interpolateShooterVelocity(on, off, 0.9), 0);
+        assertEquals(0, ReplayOp.interpolateShooterVelocity(off, faster, 0.9), 0);
+        for (boolean wait : new boolean[]{true, false}) {
+            ReplayOp.RobotFrame boundary = new ReplayOp.RobotFrame(
+                    shooterRow(1, true, 2000, wait, !wait).split(","));
+            assertEquals(1000, ReplayOp.interpolateShooterVelocity(on, boundary, 0.9), 0);
+        }
+    }
+
+    @Test public void holdsPreMarkerVelocityThroughWaitAndAppliesMarkerAfterResume() {
+        for (boolean detected : new boolean[]{true, false}) {
+            org.firstinspires.ftc.teamcode.mechanisms.ShooterController shooter =
+                    new org.firstinspires.ftc.teamcode.mechanisms.ShooterController();
+            ReplayOp.RobotFrame before = new ReplayOp.RobotFrame(
+                    shooterRow(0, true, 1500, false, false).split(","));
+            ReplayOp.RobotFrame marker = new ReplayOp.RobotFrame(
+                    shooterRow(1, false, 0, true, false).split(","));
+            ReplayTimeline timeline = new ReplayTimeline(java.util.Arrays.asList(before, marker));
+            assertTrue(timeline.advance(10));
+            ReplayOp.applyShooterFrame(shooter, before, timeline.isWaiting());
+            assertTrue(timeline.advance(10));
+            ReplayOp.applyShooterFrame(shooter, marker, timeline.isWaiting());
+            assertEquals(1500, shooter.getTargetVelocity(), 0);
+            shooter.update();
+            assertFalse(timeline.finishWait(11, false));
+            assertEquals(1500, shooter.getTargetVelocity(), 0);
+            assertTrue(timeline.finishWait(detected ? 11 : 13, detected));
+            ReplayOp.applyInterpolatedShooterFrame(shooter, marker, marker, 0);
+            assertFalse(shooter.isOn());
+        }
+    }
+
+    @Test public void firstMarkerCannotStartShooterUntilWaitFinishes() {
+        org.firstinspires.ftc.teamcode.mechanisms.ShooterController shooter =
+                new org.firstinspires.ftc.teamcode.mechanisms.ShooterController();
+        ReplayOp.RobotFrame marker = new ReplayOp.RobotFrame(
+                shooterRow(0, true, 1500, true, false).split(","));
+        ReplayTimeline timeline = new ReplayTimeline(java.util.Arrays.asList(marker, marker));
+        assertTrue(timeline.advance(0));
+        ReplayOp.applyShooterFrame(shooter, marker, timeline.isWaiting());
+        assertFalse(shooter.isOn());
+        assertTrue(timeline.finishWait(1, true));
+        ReplayOp.applyInterpolatedShooterFrame(shooter, marker, marker, 0);
+        assertEquals(1500, shooter.getTargetVelocity(), 0);
+    }
     @Test public void liveAimOwnsRotationEvenWhenRecordedHeadingDisagrees() {
         assertEquals(0.2, ReplayOp.selectReplayTurn(true, 0.2, -0.5, -0.3), 0);
         assertEquals(-0.4, ReplayOp.selectReplayTurn(true, -0.4, 0.5, 0.3), 0);
         assertEquals(0, ReplayOp.selectReplayTurn(true, 0, 0.5, 0.3), 0);
         assertEquals(0.8, ReplayOp.selectReplayTurn(false, -0.4, 0.5, 0.3), 1e-9);
         assertEquals(1, ReplayOp.selectReplayTurn(false, 0, 0.9, 0.3), 0);
+    }
+
+    @Test public void readsPreMergeShooterFormatAndDerivesBackspinFromCurrentTransmission() throws Exception {
+        String first = shooterRow(0, true, 1600, false, false);
+        String last = shooterRow(1, false, 0, true, false);
+        File file = write(RecordingFormat.SHOOTER_HEADER,
+                first.substring(0, first.lastIndexOf(',')),
+                last.substring(0, last.lastIndexOf(',')));
+        List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
+        assertEquals(1600, frames.get(0).shooterTargetVelocity, 0);
+        assertEquals(org.firstinspires.ftc.teamcode.mechanisms.ShooterController
+                .backspinVelocityFor(1600), frames.get(0).backspinTargetVelocity, 0);
+        assertFalse(frames.get(1).shooterEnabled);
+        assertEquals(0, frames.get(1).backspinTargetVelocity, 0);
+        assertTrue(frames.get(1).waitForAprilTag);
+    }
+
+    @Test public void rejectsInvalidBackspinFieldsBeforeWritingAndLoading() throws Exception {
+        for (String value : new String[]{"0", "-1", "NaN", "Infinity"}) {
+            String[] values = shooterRow(0.02, true, 1000, false, false).split(",");
+            values[28] = value;
+            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values));
+            File file = write(RecordingFormat.HEADER,
+                    shooterRow(0, false, 0, false, false), String.join(",", values),
+                    shooterRow(0.04, false, 0, false, false));
+            assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
+        }
+        String[] disabled = shooterRow(0, false, 0, false, false).split(",");
+        disabled[28] = "2400";
+        assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(disabled));
+    }
+
+    @Test public void rejectsCheckpointHeadersInsteadOfInterpretingThemAsWaitMarkers() throws Exception {
+        for (String header : new String[]{RecordingFormat.LEGACY_HEADER + ",CheckpointId",
+                RecordingFormat.LEGACY_HEADER + ",CheckpointId,ShooterVelocity,BackspinVelocity"}) {
+            File file = write(header, row(0, true, 0, 0, false), row(1, true, 0, 0, false));
+            IOException error = assertThrows(IOException.class,
+                    () -> ReplayOp.loadRecording(file, true, false));
+            assertTrue(error.getMessage().contains("record again"));
+        }
+    }
+
+    @Test public void interpolatesBackspinWithoutCrossingStopWaitOrPoseReset() {
+        ReplayOp.RobotFrame on = new ReplayOp.RobotFrame(shooterRow(0, true, 1000, false, false).split(","));
+        ReplayOp.RobotFrame faster = new ReplayOp.RobotFrame(shooterRow(1, true, 2000, false, false).split(","));
+        ReplayOp.RobotFrame off = new ReplayOp.RobotFrame(shooterRow(1, false, 0, false, false).split(","));
+        assertEquals(3600, ReplayOp.interpolateBackspinVelocity(on, faster, 0.5), 0);
+        assertEquals(2400, ReplayOp.interpolateBackspinVelocity(on, off, 0.9), 0);
+        assertEquals(0, ReplayOp.interpolateBackspinVelocity(off, faster, 0.9), 0);
+        for (boolean wait : new boolean[]{true, false}) {
+            ReplayOp.RobotFrame boundary = new ReplayOp.RobotFrame(
+                    shooterRow(1, true, 2000, wait, !wait).split(","));
+            assertEquals(2400, ReplayOp.interpolateBackspinVelocity(on, boundary, 0.9), 0);
+        }
     }
 
 }
