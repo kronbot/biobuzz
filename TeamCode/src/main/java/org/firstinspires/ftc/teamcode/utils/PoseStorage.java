@@ -1,51 +1,84 @@
 package org.firstinspires.ftc.teamcode.utils;
 
-import android.os.Environment;
-
 import com.pedropathing.geometry.Pose;
-import com.qualcomm.robotcore.util.RobotLog;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.io.PrintWriter;
 
-public class PoseStorage {
+/** Last measured replay pose. Only a replay that reached PLAY may replace it. */
+public final class PoseStorage {
 
     private static final String FILE_NAME = "lastPose.txt";
 
-    //save the pose
-    public static void savePose(Pose pose) {
-        File file = new File(Environment.getExternalStorageDirectory().getPath() + "/" + FILE_NAME);
+    private PoseStorage() {}
 
-        try (PrintWriter writer = new PrintWriter(new FileWriter(file))) {
-            writer.println(pose.getX());
-            writer.println(pose.getY());
-            writer.println(pose.getHeading());
-        } catch (IOException e) {
-            RobotLog.ee("PoseStorage", "Failed to save pose", e);
+    public static File file() {
+        return new File(Constants.RECORDING_DIRECTORY, FILE_NAME);
+    }
+
+    public static void savePose(Pose pose) throws IOException {
+        savePose(file(), pose);
+    }
+
+    public static Pose loadPose() throws IOException {
+        return loadPose(file());
+    }
+
+    static void savePose(File file, Pose pose) throws IOException {
+        if (pose == null) throw new IOException("Cannot save a missing replay pose");
+        validate(pose.getX(), pose.getY(), pose.getHeading());
+        File directory = file.getAbsoluteFile().getParentFile();
+        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+            throw new IOException("Cannot create pose directory: " + directory);
+        }
+
+        // Replace only after a complete write; a failed save preserves the previous pose.
+        File temporary = File.createTempFile("lastPose-", ".tmp", directory);
+        try {
+            try (BufferedWriter writer = new BufferedWriter(new FileWriter(temporary))) {
+                writer.write(Double.toString(pose.getX()));
+                writer.newLine();
+                writer.write(Double.toString(pose.getY()));
+                writer.newLine();
+                writer.write(Double.toString(pose.getHeading()));
+                writer.newLine();
+            }
+            if (!temporary.renameTo(file.getAbsoluteFile())) {
+                throw new IOException("Cannot replace saved pose: " + file.getAbsolutePath());
+            }
+        } finally {
+            if (temporary.exists()) temporary.delete();
         }
     }
 
-    //load the pose
-    public static Pose loadPose() {
-        File file = new File(Environment.getExternalStorageDirectory().getPath() + "/" + FILE_NAME);
-
-        if (!file.exists()) {
-            return new Pose(67, 67, 0);
+    static Pose loadPose(File file) throws IOException {
+        if (!file.isFile()) {
+            throw new IOException("No saved replay position: " + file.getAbsolutePath());
         }
-
         try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
-            double x = Double.parseDouble(reader.readLine());
-            double y = Double.parseDouble(reader.readLine());
-            double heading = Double.parseDouble(reader.readLine());
-
+            double x = readValue(reader);
+            double y = readValue(reader);
+            double heading = readValue(reader);
+            validate(x, y, heading);
             return new Pose(x, y, heading);
-        } catch (Exception e) {
-            RobotLog.ee("PoseStorage", "Failed to load pose", e);
-            return new Pose(69, 69, 0);
+        } catch (IOException | NumberFormatException failure) {
+            throw new IOException("Invalid or unreadable saved pose: " + file.getAbsolutePath(), failure);
+        }
+    }
+
+    private static double readValue(BufferedReader reader) throws IOException {
+        String line = reader.readLine();
+        if (line == null) throw new IOException("Saved pose is incomplete");
+        return Double.parseDouble(line);
+    }
+
+    private static void validate(double x, double y, double heading) throws IOException {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(heading)) {
+            throw new IOException("Saved pose coordinates and heading must be finite");
         }
     }
 }

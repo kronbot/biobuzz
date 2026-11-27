@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.teamcode.KronBot;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.junit.After;
@@ -23,6 +24,13 @@ public class ShooterControllerTest {
             Constants.BACKSPIN_GEAR_RATIO};
     private final boolean originalReversed = Constants.BACKSPIN_REVERSED;
     private final boolean originalBackspinCustom = Constants.BACKSPIN_CUSTOM_PIDF_ENABLED;
+    private final double[] originalHood = {Constants.SHOOTER_HOOD_MIN_ANGLE_DEG,
+            Constants.SHOOTER_HOOD_MAX_ANGLE_DEG, Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG,
+            Constants.SHOOTER_HOOD_ANGLE_1_DEG, Constants.SHOOTER_HOOD_ANGLE_2_DEG,
+            Constants.SHOOTER_HOOD_ANGLE_3_DEG};
+    private final boolean originalHoodReversed = Constants.SHOOTER_HOOD_REVERSED;
+    private double hoodPosition;
+    private Servo.Direction hoodDirection;
     private double backspinCommand;
     private double backspinPower;
     private DcMotor.Direction backspinDirection;
@@ -49,6 +57,13 @@ public class ShooterControllerTest {
         Constants.BACKSPIN_GEAR_RATIO = 1;
         Constants.BACKSPIN_REVERSED = true;
         Constants.BACKSPIN_CUSTOM_PIDF_ENABLED = false;
+        Constants.SHOOTER_HOOD_MIN_ANGLE_DEG = 0;
+        Constants.SHOOTER_HOOD_MAX_ANGLE_DEG = 180;
+        Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG = 90;
+        Constants.SHOOTER_HOOD_ANGLE_1_DEG = 30;
+        Constants.SHOOTER_HOOD_ANGLE_2_DEG = 60;
+        Constants.SHOOTER_HOOD_ANGLE_3_DEG = 120;
+        Constants.SHOOTER_HOOD_REVERSED = false;
         shooter = new ShooterController();
         shooter.initialize(hardware());
     }
@@ -82,8 +97,24 @@ public class ShooterControllerTest {
                     }
                     return null;
                 });
+        Servo hood = (Servo) Proxy.newProxyInstance(Servo.class.getClassLoader(),
+                new Class<?>[]{Servo.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "setPosition":
+                            hoodPosition = (Double) args[0];
+                            assertTrue(Double.isFinite(hoodPosition));
+                            assertTrue(hoodPosition >= 0 && hoodPosition <= 1);
+                            break;
+                        case "setDirection": hoodDirection = (Servo.Direction) args[0]; break;
+                    }
+                    return null;
+                });
         return new HardwareMap(null, null) {
             @Override public <T> T get(Class<? extends T> type, String name) {
+                if (name.equals("hood")) {
+                    assertEquals(Servo.class, type);
+                    return type.cast(hood);
+                }
                 assertTrue(name.equals("shooter") || name.equals("backspin"));
                 assertEquals(DcMotorEx.class, type);
                 return type.cast(name.equals("shooter") ? motor : backspin);
@@ -107,6 +138,13 @@ public class ShooterControllerTest {
         Constants.BACKSPIN_GEAR_RATIO = originalDrive[3];
         Constants.BACKSPIN_REVERSED = originalReversed;
         Constants.BACKSPIN_CUSTOM_PIDF_ENABLED = originalBackspinCustom;
+        Constants.SHOOTER_HOOD_MIN_ANGLE_DEG = originalHood[0];
+        Constants.SHOOTER_HOOD_MAX_ANGLE_DEG = originalHood[1];
+        Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG = originalHood[2];
+        Constants.SHOOTER_HOOD_ANGLE_1_DEG = originalHood[3];
+        Constants.SHOOTER_HOOD_ANGLE_2_DEG = originalHood[4];
+        Constants.SHOOTER_HOOD_ANGLE_3_DEG = originalHood[5];
+        Constants.SHOOTER_HOOD_REVERSED = originalHoodReversed;
     }
 
     @Test public void usesEncoderFloatAndDefaultGainsUntilCustomPidfEnabled() {
@@ -244,6 +282,8 @@ public class ShooterControllerTest {
         assertFalse(robot.shooter.isOn());
         assertEquals(0, command, 0);
         assertEquals(0, backspinCommand, 0);
+        assertEquals(90, robot.shooter.getHoodTargetAngleDeg(), 0);
+        assertEquals(0.5, hoodPosition, 1e-9);
     }
 
     @Test public void invalidCustomGainsBlockInitWithMotorStopped() {
@@ -281,6 +321,135 @@ public class ShooterControllerTest {
             assertFalse(shooter.isOn());
             assertEquals(0, command, 0);
             assertEquals(0, backspinCommand, 0);
+        }
+    }
+
+    @Test public void hoodInterpolatesBothSegmentsAndClampsToEndpointAngles() {
+        double[] distances = {0, 100, 150, 200, 250, 300, 500};
+        double[] angles = {30, 30, 45, 60, 90, 120, 120};
+        for (int i = 0; i < distances.length; i++) {
+            shooter.turnOn(distances[i]);
+            assertTrue(shooter.isOn());
+            assertEquals(angles[i], shooter.getHoodTargetAngleDeg(), 1e-9);
+            assertEquals(angles[i] / 180, hoodPosition, 1e-9);
+        }
+        // Forward pivot may correspond to decreasing servo angles on a different mounting.
+        Constants.SHOOTER_HOOD_ANGLE_1_DEG = 120;
+        Constants.SHOOTER_HOOD_ANGLE_2_DEG = 60;
+        Constants.SHOOTER_HOOD_ANGLE_3_DEG = 30;
+        shooter.turnOn(150);
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 1e-9);
+        shooter.turnOn(250);
+        assertEquals(45, shooter.getHoodTargetAngleDeg(), 1e-9);
+    }
+
+    @Test public void hoodReturnsToNeutralOnInitStopAndWhileOffDespiteDistanceChanges() {
+        assertEquals(Servo.Direction.FORWARD, hoodDirection);
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        assertEquals(0.5, hoodPosition, 1e-9);
+        shooter.handleButtons(true, false, 100);
+        assertEquals(30, shooter.getHoodTargetAngleDeg(), 0);
+        shooter.handleButtons(false, false, 300);
+        assertEquals(120, shooter.getHoodTargetAngleDeg(), 0);
+        shooter.handleButtons(false, true, 300);
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        shooter.observeDistance(100);
+        Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG = 80;
+        shooter.update();
+        assertFalse(shooter.isOn());
+        assertEquals(80.0 / 180, hoodPosition, 1e-9);
+        shooter.turnOn(200);
+        shooter.initialize(hardware());
+        assertFalse(shooter.isOn());
+        assertEquals(80, shooter.getHoodTargetAngleDeg(), 0);
+    }
+
+    @Test public void hoodUsesConfiguredAngleRangeAndDirection() {
+        Constants.SHOOTER_HOOD_MIN_ANGLE_DEG = 30;
+        Constants.SHOOTER_HOOD_MAX_ANGLE_DEG = 150;
+        Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG = 90;
+        Constants.SHOOTER_HOOD_ANGLE_1_DEG = 30;
+        Constants.SHOOTER_HOOD_ANGLE_2_DEG = 90;
+        Constants.SHOOTER_HOOD_ANGLE_3_DEG = 150;
+        Constants.SHOOTER_HOOD_REVERSED = true;
+        shooter.initialize(hardware());
+        assertEquals(Servo.Direction.REVERSE, hoodDirection);
+        assertEquals(0.5, hoodPosition, 1e-9);
+        shooter.turnOn(100);
+        assertEquals(0, hoodPosition, 1e-9);
+        shooter.turnOn(250);
+        assertEquals(0.75, hoodPosition, 1e-9);
+        shooter.turnOn(300);
+        assertEquals(1, hoodPosition, 1e-9);
+    }
+
+    @Test public void replayHoodTracksLiveDistanceWithoutChangingRecordedVelocities() {
+        shooter.setReplayVelocities(1700, 3900);
+        // No observed distance yet: motors may run, but the hood stays neutral.
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        Constants.SHOOTER_VELOCITY_1 = 0;
+        Constants.BACKSPIN_GEAR_RATIO = 2;
+        shooter.observeDistance(250);
+        shooter.update();
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        shooter.observeDistance(300);
+        shooter.update();
+        assertEquals(120, shooter.getHoodTargetAngleDeg(), 0);
+        assertEquals(1700, command, 0);
+        assertEquals(3900, backspinCommand, 0);
+        for (double distance : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY}) {
+            shooter.observeDistance(distance);
+            shooter.update();
+            assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+            assertEquals(1700, command, 0);
+            assertEquals(3900, backspinCommand, 0);
+        }
+        Constants.SHOOTER_DISTANCE_2_CM = 100;
+        shooter.observeDistance(300);
+        shooter.update();
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        assertEquals(1700, command, 0);
+        shooter.setReplayVelocities(0, 0);
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        assertEquals(0.5, hoodPosition, 1e-9);
+    }
+
+    @Test public void invalidHoodCalibrationStopsBothMotorsAndRestoresValidNeutral() {
+        for (double invalid : new double[]{-1, 181, Double.NaN, Double.POSITIVE_INFINITY}) {
+            Constants.SHOOTER_HOOD_ANGLE_2_DEG = 60;
+            shooter.turnOn(100);
+            Constants.SHOOTER_HOOD_ANGLE_2_DEG = invalid;
+            shooter.update();
+            assertFalse(shooter.isOn());
+            assertFalse(ShooterController.isCalibrationValid());
+            assertEquals(0, command, 0);
+            assertEquals(0, backspinCommand, 0);
+            assertEquals(0.5, hoodPosition, 1e-9);
+            assertTrue(shooter.getStatus().contains("hood"));
+            shooter.turnOn(100);
+            assertFalse(shooter.isOn());
+            Constants.SHOOTER_HOOD_ANGLE_2_DEG = 60;
+            shooter.handleButtons(false, false, 100);
+            assertFalse(shooter.isOn());
+        }
+    }
+
+    @Test public void invalidHoodNeutralOrRangeNeverSendsInvalidServoCommands() {
+        shooter.turnOn(100);
+        double previousPosition = hoodPosition;
+        Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG = Double.NaN;
+        shooter.update();
+        assertFalse(shooter.isOn());
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
+        assertEquals(previousPosition, hoodPosition, 0);
+        assertThrows(IllegalArgumentException.class, () -> shooter.initialize(hardware()));
+        Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG = 90;
+        for (double invalidMax : new double[]{0, -1, Double.NaN, Double.POSITIVE_INFINITY}) {
+            Constants.SHOOTER_HOOD_MAX_ANGLE_DEG = invalidMax;
+            assertFalse(ShooterController.isHoodCalibrationValid());
+            assertThrows(IllegalArgumentException.class, () -> shooter.initialize(hardware()));
+            assertEquals(previousPosition, hoodPosition, 0);
         }
     }
 

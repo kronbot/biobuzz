@@ -49,6 +49,18 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
         this.recordingFileName = recordingFileName;
     }
 
+    @Override protected Pose initialStartPose() {
+        return blueAlliance
+                ? new Pose(Constants.BLUE_RECORDER_START_X, Constants.BLUE_RECORDER_START_Y,
+                        Math.toRadians(Constants.BLUE_RECORDER_START_HEADING_DEG))
+                : new Pose(Constants.RED_RECORDER_START_X, Constants.RED_RECORDER_START_Y,
+                        Math.toRadians(Constants.RED_RECORDER_START_HEADING_DEG));
+    }
+
+    @Override protected String initialStartPoseName() {
+        return blueAlliance ? "Blue recorder constants" : "Red recorder constants";
+    }
+
     @Override protected void onRobotInit() {
         leftFront = hardwareMap.get(DcMotorEx.class, "leftFront");
         rightFront = hardwareMap.get(DcMotorEx.class, "rightFront");

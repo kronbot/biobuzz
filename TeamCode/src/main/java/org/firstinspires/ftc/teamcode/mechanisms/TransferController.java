@@ -14,6 +14,12 @@ public class TransferController implements Mechanism {
     private boolean on;
 
     public void initialize(HardwareMap hardwareMap) {
+        // Stop and release a previous motor before re-reading the configuration at INIT.
+        turnOff();
+        transferMotor = null;
+        if (!Constants.TRANSFER_ENABLED) {
+            return;
+        }
         transferMotor = hardwareMap.get(DcMotorEx.class, "transfer");
         transferMotor.setDirection(DcMotor.Direction.REVERSE);
         transferMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);

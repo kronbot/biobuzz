@@ -231,3 +231,72 @@ Verificarea pe robot trebuie să confirme că pornirea/oprirea și vitezele apar
 la momentele dorite și că autoaim-ul corectează o mică diferență de orientare
 față de înregistrare. Telemetria replay-ului arată vitezele cerute/măsurate și,
 în timpul autoaim-ului, sursa, eroarea și comanda de rotație.
+
+## Hood: pivotare și calibrare în grade
+
+`ShooterController` controlează și un servo pozițional numit exact `hood` în
+configurația FTC. La INIT îl comandă în poziția neutră. X pornește shooter-ul
+și aplică unghiul corespunzător distanței curente; cât timp shooter-ul rămâne
+pornit, unghiul urmărește distanța. O, STOP și oprirea în urma unei erori
+comandă revenirea la neutru. Cât timp shooter-ul este oprit, actualizările
+distanței nu deplasează hood-ul din neutru.
+
+Constantele sunt în `utils/Constants.java`, alături de vitezele shooter-ului:
+
+| Distanță | Viteză shooter, ticks/s | Unghi hood, grade |
+| --- | --- | --- |
+| `SHOOTER_DISTANCE_1_CM` | `SHOOTER_VELOCITY_1` | `SHOOTER_HOOD_ANGLE_1_DEG` |
+| `SHOOTER_DISTANCE_2_CM` | `SHOOTER_VELOCITY_2` | `SHOOTER_HOOD_ANGLE_2_DEG` |
+| `SHOOTER_DISTANCE_3_CM` | `SHOOTER_VELOCITY_3` | `SHOOTER_HOOD_ANGLE_3_DEG` |
+
+Viteza și unghiul folosesc aceeași interpolare liniară, separat pentru
+intervalele 1–2 și 2–3. De exemplu, dacă la 10 cm setezi 60° și la 20 cm
+setezi 80°, la 15 cm rezultă 70°. Sub prima distanță se păstrează prima
+valoare, iar peste ultima distanță se păstrează ultima valoare; nu se
+extrapolează dincolo de calibrare.
+
+Mecanismul pivotează în jurul punctului său fix. Pentru distanțe mai mari,
+calibrează punctele astfel încât hood-ul să fie înclinat mai în față, împreună
+cu vitezele mai mari ale shooter-ului. În funcție de montaj, această mișcare
+poate corespunde unor unghiuri numerice crescătoare sau descrescătoare;
+ambele sunt acceptate. `SHOOTER_HOOD_REVERSED` inversează sensul servo-ului
+și este citit la INIT, deci o modificare a sa necesită reinițializarea OpMode-ului.
+
+`SHOOTER_HOOD_NEUTRAL_ANGLE_DEG` stabilește unghiul când shooter-ul este oprit.
+Valorile `SHOOTER_HOOD_MIN_ANGLE_DEG` și `SHOOTER_HOOD_MAX_ANGLE_DEG` descriu
+unghiurile reprezentate de comenzile FTC 0 și 1, înaintea inversării sensului.
+Conversia este:
+
+```text
+poziție FTC = (unghi cerut - unghi minim) / (unghi maxim - unghi minim)
+```
+
+Aceste capete definesc conversia întregii curse a servo-ului; nu sunt o
+limitare suplimentară a cursei mecanice. De exemplu, cu intervalul 0–180°,
+90° produce comanda 0.5. Intervalul real depinde de servo și de transmisie;
+nu presupune că gradele arborelui servo sunt identice cu unghiul de ieșire
+al mingii sau cu unghiul hood-ului dacă mecanismul are o transmisie neliniară.
+
+Intervalul inițial 0–180°, neutrul de 90° și cele trei ținte de 90° sunt
+valori provizorii, de înlocuit prin calibrare pe robot. Cu aceste valori,
+hood-ul rămâne la aceeași poziție pentru toate distanțele. Unghiurile și
+intervalul se pot modifica live prin configurabile; schimbarea intervalului
+schimbă și conversia fiecărui unghi în poziție FTC.
+
+Unghiurile trebuie să fie finite și cuprinse în intervalul configurat, iar
+maximul trebuie să fie strict mai mare decât minimul. O calibrare invalidă
+oprește shooter-ul și backspin-ul. Dacă neutrul sau intervalul devine invalid
+în timpul rulării, servo-ul păstrează ultima comandă validă; nu primește NaN
+sau o comandă în afara intervalului 0–1. Un neutru sau interval invalid la
+INIT blochează inițializarea cu un mesaj explicit. Telemetria arată unghiul
+cerut și validitatea numerică a calibrării; unghiul afișat este comanda,
+nu o măsurare fizică a poziției.
+
+În Replay, hood-ul folosește distanța live și aceleași constante în grade.
+Perechea de viteze înregistrată rămâne neschimbată; CSV-ul păstrează cele
+28 de coloane existente și nu înregistrează separat hood-ul. Când vitezele
+redate sunt zero, inclusiv în pauza de verificare a stupului, hood-ul revine
+la neutru. Dacă distanța live sau punctele de distanță nu sunt valide în
+modul de comandă directă/Replay, hood-ul stă la neutru; vitezele valide
+comandate direct sau înregistrate pot continua. În TeleOp normal, distanța
+sau calibrarea invalidă oprește întregul shooter, ca înainte.

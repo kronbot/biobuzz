@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.mechanisms;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.utils.Constants;
@@ -13,6 +14,8 @@ import dev.nextftc.robot.Mechanism;
 public class ShooterController implements Mechanism {
     private DcMotorEx shooterMotor;
     private DcMotorEx backspinMotor;
+    private Servo hoodServo;
+    private double hoodTargetAngleDeg = Double.NaN;
     private double targetVelocity;
     private double backspinTargetVelocity;
     private boolean replayVelocities;
@@ -20,9 +23,17 @@ public class ShooterController implements Mechanism {
     private String status = "OFF";
 
     public void initialize(HardwareMap hardwareMap) {
+        distanceCm = Double.NaN;
         shooterMotor = hardwareMap.get(DcMotorEx.class, "shooter");
         turnOff();
         backspinMotor = hardwareMap.get(DcMotorEx.class, "backspin");
+        turnOff();
+        hoodServo = hardwareMap.get(Servo.class, "hood");
+        hoodServo.setDirection(Constants.SHOOTER_HOOD_REVERSED
+                ? Servo.Direction.REVERSE : Servo.Direction.FORWARD);
+        if (!isHoodAngleValid(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG)) {
+            throw new IllegalArgumentException("Hood angle range and neutral angle must be finite and valid");
+        }
         turnOff();
         backspinMotor.setDirection(Constants.BACKSPIN_REVERSED
                 ? DcMotor.Direction.REVERSE : DcMotor.Direction.FORWARD);
@@ -53,15 +64,44 @@ public class ShooterController implements Mechanism {
     }
 
     public static boolean isCalibrationValid() {
+        return isDistanceCalibrationValid()
+                && validVelocity(Constants.SHOOTER_VELOCITY_1)
+                && validVelocity(Constants.SHOOTER_VELOCITY_2)
+                && validVelocity(Constants.SHOOTER_VELOCITY_3)
+                && isHoodCalibrationValid();
+    }
+
+    private static boolean isDistanceCalibrationValid() {
         return Double.isFinite(Constants.SHOOTER_DISTANCE_1_CM)
                 && Double.isFinite(Constants.SHOOTER_DISTANCE_2_CM)
                 && Double.isFinite(Constants.SHOOTER_DISTANCE_3_CM)
                 && Constants.SHOOTER_DISTANCE_1_CM >= 0
                 && Constants.SHOOTER_DISTANCE_1_CM < Constants.SHOOTER_DISTANCE_2_CM
-                && Constants.SHOOTER_DISTANCE_2_CM < Constants.SHOOTER_DISTANCE_3_CM
-                && validVelocity(Constants.SHOOTER_VELOCITY_1)
-                && validVelocity(Constants.SHOOTER_VELOCITY_2)
-                && validVelocity(Constants.SHOOTER_VELOCITY_3);
+                && Constants.SHOOTER_DISTANCE_2_CM < Constants.SHOOTER_DISTANCE_3_CM;
+    }
+
+    public static boolean isHoodAngleValid(double angleDeg) {
+        double min = Constants.SHOOTER_HOOD_MIN_ANGLE_DEG;
+        double max = Constants.SHOOTER_HOOD_MAX_ANGLE_DEG;
+        return Double.isFinite(min) && Double.isFinite(max) && max > min
+                && Double.isFinite(max - min)
+                && Double.isFinite(angleDeg) && angleDeg >= min && angleDeg <= max;
+    }
+
+    public static boolean isHoodCalibrationValid() {
+        return isHoodAngleValid(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG)
+                && isHoodAngleValid(Constants.SHOOTER_HOOD_ANGLE_1_DEG)
+                && isHoodAngleValid(Constants.SHOOTER_HOOD_ANGLE_2_DEG)
+                && isHoodAngleValid(Constants.SHOOTER_HOOD_ANGLE_3_DEG);
+    }
+
+    /** Shared conversion for normal operation and the manual servo debug menu. */
+    public static double hoodPositionForAngle(double angleDeg) {
+        if (!isHoodAngleValid(angleDeg)) {
+            throw new IllegalArgumentException("Hood angle must be within a valid configured range");
+        }
+        return (angleDeg - Constants.SHOOTER_HOOD_MIN_ANGLE_DEG)
+                / (Constants.SHOOTER_HOOD_MAX_ANGLE_DEG - Constants.SHOOTER_HOOD_MIN_ANGLE_DEG);
     }
 
     private static boolean validVelocity(double velocity) {
@@ -72,14 +112,30 @@ public class ShooterController implements Mechanism {
         if (!isCalibrationValid() || !Double.isFinite(distanceCm) || distanceCm < 0) {
             return 0;
         }
-        if (distanceCm <= Constants.SHOOTER_DISTANCE_1_CM) return Constants.SHOOTER_VELOCITY_1;
-        if (distanceCm >= Constants.SHOOTER_DISTANCE_3_CM) return Constants.SHOOTER_VELOCITY_3;
+        return interpolateForDistance(distanceCm, Constants.SHOOTER_VELOCITY_1,
+                Constants.SHOOTER_VELOCITY_2, Constants.SHOOTER_VELOCITY_3);
+    }
+
+    /** Pivot angle, interpolated independently of motor velocities (also used in replay). */
+    public static double hoodAngleForDistance(double distanceCm) {
+        if (!isDistanceCalibrationValid() || !isHoodCalibrationValid()
+                || !Double.isFinite(distanceCm) || distanceCm < 0) {
+            return Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG;
+        }
+        return interpolateForDistance(distanceCm, Constants.SHOOTER_HOOD_ANGLE_1_DEG,
+                Constants.SHOOTER_HOOD_ANGLE_2_DEG, Constants.SHOOTER_HOOD_ANGLE_3_DEG);
+    }
+
+    private static double interpolateForDistance(double distanceCm, double first, double second,
+                                                 double third) {
+        if (distanceCm <= Constants.SHOOTER_DISTANCE_1_CM) return first;
+        if (distanceCm >= Constants.SHOOTER_DISTANCE_3_CM) return third;
         boolean near = distanceCm <= Constants.SHOOTER_DISTANCE_2_CM;
         double start = near ? Constants.SHOOTER_DISTANCE_1_CM : Constants.SHOOTER_DISTANCE_2_CM;
         double end = near ? Constants.SHOOTER_DISTANCE_2_CM : Constants.SHOOTER_DISTANCE_3_CM;
-        double startVelocity = near ? Constants.SHOOTER_VELOCITY_1 : Constants.SHOOTER_VELOCITY_2;
-        double endVelocity = near ? Constants.SHOOTER_VELOCITY_2 : Constants.SHOOTER_VELOCITY_3;
-        return startVelocity + (endVelocity - startVelocity) * ((distanceCm - start) / (end - start));
+        double startValue = near ? first : second;
+        double endValue = near ? second : third;
+        return startValue + (endValue - startValue) * ((distanceCm - start) / (end - start));
     }
 
     public void turnOn(double distanceCm) {
@@ -89,7 +145,7 @@ public class ShooterController implements Mechanism {
             status = "Invalid robot position or aim target; press X after fixing";
         } else if (!isCalibrationValid()) {
             turnOff();
-            status = "Calibration required: set all three distance/velocity points, then press X";
+            status = "Calibration required: set distance/velocity/hood points and hood range, then press X";
         } else {
             setTargetVelocity(velocityForDistance(distanceCm));
         }
@@ -108,7 +164,7 @@ public class ShooterController implements Mechanism {
         update();
     }
 
-    /** Preserve both recorded setpoints across update(), independent of calibration. */
+    /** Preserve recorded motor setpoints; only the hood follows the live distance. */
     public void setReplayVelocities(double shooterVelocity, double backspinVelocity) {
         if (shooterVelocity == 0 && backspinVelocity == 0) {
             turnOff();
@@ -131,7 +187,15 @@ public class ShooterController implements Mechanism {
     }
 
     public void update() {
-        if (!isOn()) return;
+        if (!isOn()) {
+            setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
+            return;
+        }
+        if (!isHoodCalibrationValid()) {
+            turnOff();
+            status = "Invalid hood angles or range; press X after fixing";
+            return;
+        }
         double velocity = replayVelocities ? backspinTargetVelocity : backspinVelocityFor(targetVelocity);
         if (!validVelocity(velocity)) {
             turnOff();
@@ -139,6 +203,7 @@ public class ShooterController implements Mechanism {
             return;
         }
         backspinTargetVelocity = velocity;
+        setHoodAngle(hoodAngleForDistance(distanceCm));
         if (shooterMotor != null) shooterMotor.setVelocity(targetVelocity);
         if (backspinMotor != null) backspinMotor.setVelocity(backspinTargetVelocity);
     }
@@ -163,6 +228,16 @@ public class ShooterController implements Mechanism {
         status = "OFF";
         if (shooterMotor != null) shooterMotor.setPower(0);
         if (backspinMotor != null) backspinMotor.setPower(0);
+        setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
+    }
+
+    private void setHoodAngle(double angleDeg) {
+        // Never send an invalid command; retain the last valid position if neutral/range is invalid.
+        if (!isHoodAngleValid(angleDeg)) return;
+        hoodTargetAngleDeg = angleDeg;
+        if (hoodServo != null) {
+            hoodServo.setPosition(hoodPositionForAngle(angleDeg));
+        }
     }
 
     public boolean isOn() { return targetVelocity > 0; }
@@ -172,6 +247,7 @@ public class ShooterController implements Mechanism {
     public double getBackspinTargetVelocity() { return backspinTargetVelocity; }
     public double getBackspinMeasuredVelocity() { return backspinMotor == null ? 0 : backspinMotor.getVelocity(); }
     public double getBackspinPower() { return backspinMotor == null ? 0 : backspinMotor.getPower(); }
+    public double getHoodTargetAngleDeg() { return hoodTargetAngleDeg; }
     // Observing distance must never change the recorded replay setpoint.
     public void observeDistance(double distanceCm) { this.distanceCm = distanceCm; }
     public double getDistanceCm() { return distanceCm; }
@@ -180,7 +256,9 @@ public class ShooterController implements Mechanism {
     public void telemetry(Telemetry telemetry) {
         telemetry.addLine("--- SHOOTER ---");
         telemetry.addData("Shooter status", status);
-        if (!isCalibrationValid()) telemetry.addLine("Shooter distance calibration required");
+        if (!isCalibrationValid()) telemetry.addLine("Shooter distance/velocity/hood calibration required");
+        telemetry.addData("Hood target angle", "%.1f deg", hoodTargetAngleDeg);
+        telemetry.addData("Hood calibration", isHoodCalibrationValid() ? "VALID" : "INVALID");
         telemetry.addData("Shooter distance", "%.1f cm", distanceCm);
         telemetry.addData("Shooter target / measured", "%.1f / %.1f ticks/s",
                 targetVelocity, getMeasuredVelocity());

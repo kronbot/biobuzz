@@ -67,7 +67,7 @@ public abstract class ReplayOp extends LinearOpMode {
 
     private File recordingFile;
     private String recordingWarning;
-    private boolean robotInitialized;
+    private boolean replayStarted;
     private double currentVoltage = 13.0;
     private double lastVoltageReadTime = -10;
 
@@ -87,7 +87,6 @@ public abstract class ReplayOp extends LinearOpMode {
 
             RobotFrame first = frames.get(0);
             robot.initialize(hardwareMap, new Pose(first.x, first.y, first.heading));
-            robotInitialized = true;
             robot.drive.configureAlliance(blueAlliance);
             robot.vision.initialize(hardwareMap, first.aimPipeline);
 
@@ -109,6 +108,7 @@ public abstract class ReplayOp extends LinearOpMode {
             robot.follower.startTeleopDrive(true);
             robot.vision.start();
 
+            replayStarted = true;
             executeReplay();
         } catch (Exception e) {
             // An INIT failure must stay visible. Returning here before waitForStart() makes
@@ -624,8 +624,21 @@ public abstract class ReplayOp extends LinearOpMode {
             robot.stop();
         } finally {
             try {
-                if (robotInitialized && robot.follower != null) {
-                    PoseStorage.savePose(robot.follower.getPose());
+                if (replayStarted && robot.follower != null) {
+                    // Use the latest measured pose, including an interrupted/adaptive replay.
+                    // getPose() is cached: do not read hardware after the SDK has stopped it.
+                    Pose finalPose = robot.follower.getPose();
+                    try {
+                        PoseStorage.savePose(finalPose);
+                        telemetry.addData("Replay position", "SAVED (%.2f, %.2f, %.1f deg)",
+                                finalPose.getX(), finalPose.getY(),
+                                Math.toDegrees(finalPose.getHeading()));
+                        telemetry.addData("Saved position file", PoseStorage.file().getAbsolutePath());
+                    } catch (IOException failure) {
+                        RobotLog.ee("Replay", failure, "Failed to save final replay position");
+                        telemetry.addData("Replay position", "SAVE FAILED: %s", failure.getMessage());
+                    }
+                    telemetry.update();
                 }
             } finally {
                 robot.release();

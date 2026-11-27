@@ -13,6 +13,8 @@ import org.psilynx.psikit.ftc.PedroFollowerOdometryLogger;
 
 import org.psilynx.psikit.core.Logger;
 
+import java.io.IOException;
+
 import dev.nextftc.robot.opmode.NextOpMode;
 import dev.nextftc.robot.opmode.OpModeHook;
 
@@ -28,6 +30,8 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
     protected final Controls controls;
     protected final boolean blueAlliance;
     private Pose selectedStartPose;
+    private String startPoseSource;
+    private String savedPoseError;
     private final int basket1Pipeline;
     private final int basket2Pipeline;
     private boolean initAttempted;
@@ -50,13 +54,14 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         basket2Pipeline = blueAlliance ? Constants.LIMELIGHT_BLUE_2_PIPELINE
                 : Constants.LIMELIGHT_RED_2_PIPELINE;
         controls = new Controls(gamepad1);
-        selectedStartPose = leftStartPose();
     }
 
     private void initializeRobot() {
         if (initAttempted) return;
         initAttempted = true;
         try {
+            selectedStartPose = initialStartPose();
+            startPoseSource = initialStartPoseName();
             robot.initialize(hardwareMap, selectedStartPose);
             robot.drive.configureAlliance(blueAlliance);
             robot.vision.initialize(hardwareMap, basket1Pipeline);
@@ -79,19 +84,30 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         }
         controls.update();
         if (controls.dpadLeft.justPressed()) {
-            selectedStartPose = leftStartPose();
-            robot.setPose(selectedStartPose);
+            selectStartPose(leftStartPose(), "Left start");
         } else if (controls.dpadRight.justPressed()) {
-            selectedStartPose = rightStartPose();
-            robot.setPose(selectedStartPose);
+            selectStartPose(rightStartPose(), "Right start");
         } else if (controls.dpadDown.justPressed()) {
-            selectedStartPose = PoseStorage.loadPose();
-            robot.setPose(selectedStartPose);
+            try {
+                selectStartPose(PoseStorage.loadPose(), "Saved replay position");
+            } catch (IOException failure) {
+                savedPoseError = failure.getMessage();
+                RobotLog.ee("TeleOp", failure, "Failed to load saved replay position");
+            }
+        } else if (controls.dpadUp.justPressed()) {
+            selectStartPose(initialStartPose(), initialStartPoseName());
         }
 
         robot.update();
         logPsiKit();
         addInitTelemetry();
+    }
+
+    private void selectStartPose(Pose pose, String source) {
+        robot.setPose(pose);
+        selectedStartPose = pose;
+        startPoseSource = source;
+        savedPoseError = null;
     }
 
     @Override
@@ -183,11 +199,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
             try {
                 onRobotStopping();
             } finally {
-                try {
-                    if (robot.follower != null) PoseStorage.savePose(robot.follower.getPose());
-                } finally {
-                    robot.release();
-                }
+                robot.release();
             }
         }
     }
@@ -206,6 +218,14 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
     protected void onRobotUpdated() {}
     protected void onRobotLoop() {}
     protected void onRobotStopping() {}
+
+    protected Pose initialStartPose() {
+        return leftStartPose();
+    }
+
+    protected String initialStartPoseName() {
+        return "Left start";
+    }
 
     private void logPsiKit() {
         if (robot.follower != null) {
@@ -240,10 +260,16 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
     private void addInitTelemetry() {
         telemetry.addData("Alliance", allianceName);
         telemetry.addData("Status", "Initialized");
+        telemetry.addData("Start pose source", startPoseSource);
         telemetry.addData("Start pose", "(%.1f, %.1f, %.0f deg)",
                 selectedStartPose.getX(), selectedStartPose.getY(),
                 Math.toDegrees(selectedStartPose.getHeading()));
-        telemetry.addLine("INIT: D-pad left/right selects the physical starting side, down selects saved pose");
+        telemetry.addLine("INIT: Left/right = starting side | Up = default start");
+        telemetry.addLine("INIT: Down = Load saved position (last replay)");
+        if (savedPoseError != null) {
+            telemetry.addData("Load saved position", savedPoseError);
+            telemetry.addLine("Start pose unchanged; select another pose or retry Down");
+        }
         if (!robot.transfer.isAvailable()) {
             telemetry.addLine("Transfer disabled: mechanism not installed (TRANSFER_ENABLED=false)");
         }
@@ -290,8 +316,4 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
                 Math.toRadians(Constants.START_HEADING_DEG));
     }
 
-    private static Pose centerPose() {
-        return new Pose(Constants.CENTER_X, Constants.CENTER_Y,
-                Math.toRadians(Constants.CENTER_HEADING_DEG));
-    }
 }

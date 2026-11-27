@@ -1,28 +1,33 @@
 ## Record & replay — Biobuzz
 
-### Debug motoare din controller
+### Debug motoare și hood din controller
 
 OpMode-ul `Debug - Motors`, din grupul `KronBot`, afișează un meniu pe telefonul
 Driver Station. Se poate configura și la INIT; motoarele rulează numai după PLAY.
 
 | Comandă pe gamepad 1 | Acțiune |
 | --- | --- |
-| ↑ / ↓ | Selectează rândul: grup, putere sau unul dintre motoarele grupului. |
-| ← / → pe rândul Grup | Alege unul dintre cele șapte grupuri, circular. |
+| ↑ / ↓ | Selectează rândul: grup, putere/unghi sau unul dintre motoarele grupului. |
+| ← / → pe rândul Grup | Alege unul dintre cele nouă grupuri, circular. |
 | ← / → pe rândul Putere | Scade/crește puterea cu 5%, între 0% și 100%; inițial 10%. |
+| ← / → pe rândul Unghi hood | Scade/crește unghiul cu 1°, inclusiv în timpul rulării cu X/A ținut apăsat. |
 | ← pe rândul unui motor | Alege `REVERSE` numai pentru acel motor. |
 | → pe rândul unui motor | Alege `FORWARD` numai pentru acel motor. |
-| X pe PlayStation / A pe Xbox, ținut apăsat | Rulează grupul selectat. Eliberarea oprește motoarele. |
+| X pe PlayStation / A pe Xbox, ținut apăsat | Rulează grupul selectat. Eliberarea oprește motoarele și readuce hood-ul la neutru. |
 | O pe PlayStation / B pe Xbox | Oprește rularea. |
 
 Grupurile sunt, în ordine: drivetrain; intake + transfer; transfer; intake;
-shooter; backspin; transfer + shooter + backspin. Sensul fiecărui motor se
+shooter; backspin; transfer + shooter + backspin;
+transfer + shooter + backspin + hood; hood. Sensul fiecărui motor se
 păstrează când schimbi grupul în aceeași sesiune. Setările sunt temporare:
 nu modifică `Constants` sau configurația permanentă a robotului. La STOP se
-restabilesc direcțiile hardware de la intrarea în OpMode.
+restabilesc direcțiile motoarelor de la intrarea în OpMode.
 
-Orice navigare sau modificare oprește rularea. Eliberează X/A după schimbare,
-apoi ține-l apăsat din nou pentru a porni. Dacă un motor din grup lipsește din
+Navigarea între rânduri, schimbarea grupului, puterii sau sensurilor opresc
+rularea. Eliberează X/A după aceste schimbări, apoi ține-l apăsat din nou
+pentru a porni. Reglarea stânga/dreapta pe rândul `Unghi hood` se aplică live,
+fără oprirea motoarelor sau revenirea la neutru cât timp X/A este ținut apăsat.
+Dacă un motor din grup lipsește din
 configurația FTC, întregul grup rămâne oprit, iar meniul indică motorul lipsă.
 Celelalte grupuri pot fi testate.
 
@@ -32,6 +37,51 @@ feedback: putere comandată, ticks/s și poziție în ticks. Astfel poți verifi
 dacă backspin-ul se rotește la putere directă. Puterea afișată este o comandă,
 nu o măsurare electrică a alimentării motorului. La testarea drivetrain-ului,
 toate cele patru motoare primesc aceeași putere, cu sensurile alese individual.
+
+Grupul `Hood` controlează separat servo-ul pozițional numit `hood`; toate
+motoarele rămân oprite. Unghiul selectat pornește de la
+`SHOOTER_HOOD_NEUTRAL_ANGLE_DEG`. Pe rândul `Unghi hood`, fiecare apăsare
+stânga/dreapta îl schimbă cu 1°; ținerea săgeții apăsate nu repetă modificarea.
+Unghiul selectat se aplică după PLAY, numai cât ții apăsat X/A; modificările
+stânga/dreapta pe rândul său sunt aplicate imediat, fără eliberarea X/A.
+În INIT, la eliberarea X/A, O/B, navigarea între rânduri, schimbarea grupului
+și STOP se comandă neutrul. Reglarea unghiului nu repornește mecanismul
+după o oprire: după O/B sau navigare trebuie eliberat și apăsat din nou X/A.
+
+Conversia în poziție FTC folosește aceleași `SHOOTER_HOOD_MIN_ANGLE_DEG` și
+`SHOOTER_HOOD_MAX_ANGLE_DEG` ca shooter-ul. Sensul este preluat din
+`SHOOTER_HOOD_REVERSED` la INIT. Telemetria arată unghiul selectat, unghiul
+comandat, poziția FTC 0–1, intervalul și neutrul; acestea sunt comenzi, nu
+măsurători ale unghiului fizic. Debug-ul nu salvează automat unghiul în
+punctele de calibrare; copiază valorile alese în constantele shooter-ului.
+
+Nu sunt necesare calibrarea distanțelor/vitezelor shooter-ului sau prezența
+motoarelor pentru a testa hood-ul. Dacă servo-ul lipsește ori intervalul,
+neutrul sau unghiul selectat sunt invalide, grupul `Hood` este blocat și
+celelalte grupuri rămân utilizabile. Dacă intervalul/neutrul devine invalid,
+servo-ul păstrează ultima comandă validă în loc să primească o comandă invalidă.
+
+Grupul `Transfer + shooter + backspin + hood` permite testarea aruncării cu
+cele patru mecanisme comandate împreună. Meniul are șase rânduri, în ordine:
+`Grup`, `Putere`, `Unghi hood`, sens transfer, sens shooter, sens backspin.
+Puterea se reglează în pași de 5% și este comună celor trei motoare; unghiul
+hood-ului se reglează separat în pași de 1°. Sensul fiecărui motor poate fi
+ales independent. X/A ținut apăsat pornește cele trei motoare și aplică
+unghiul selectat. Celelalte motoare, inclusiv intake-ul și drivetrain-ul,
+rămân oprite.
+
+Cu rândul `Unghi hood` selectat, poți modifica unghiul în timp ce ții X/A
+apăsat: transferul, shooter-ul și backspin-ul continuă să ruleze la puterea
+selectată. Unghiul rămâne limitat la intervalul configurat.
+
+Eliberarea X/A, O/B, navigarea între rânduri, schimbarea grupului, puterii sau
+sensurilor și STOP opresc toate cele trei motoare și comandă neutrul hood-ului.
+După navigare sau schimbarea puterii/sensurilor, eliberează și apasă din nou
+X/A. Dacă lipsește oricare dintre cele
+patru mecanisme ori unghiul/neutrul/intervalul hood-ului este invalid,
+întregul grup rămâne oprit. Testul folosește putere directă, fără PID de
+viteză sau calculul automat al vitezei backspin-ului din transmisie; valorile
+de putere nu sunt vitezele în ticks/s folosite în TeleOp normal.
 
 ### Structura record-replay
 
@@ -61,7 +111,10 @@ Directorul este `Constants.RECORDING_DIRECTORY`, implicit `/sdcard`. Numele sunt
 1. Selectează recorderul alianței. La INIT se deschide direct CSV-ul final și se
    scrie antetul, ca în referință. **INIT începe o înregistrare nouă și înlocuiește
    fișierul anterior al aceleiași alianțe**, inclusiv dacă anulezi înainte de PLAY.
-2. Selectează poziția cu D-pad stânga/dreapta sau jos pentru ultima poziție salvată.
+2. Recorderul pornește automat din constantele culorii sale, descrise mai jos.
+   În INIT poți reaplica acele constante cu D-pad sus, alege stânga/dreapta sau
+   încărca ultima poziție din replay cu D-pad jos. Verifică `Start pose source`
+   și coordonatele înainte de PLAY.
 3. Apasă PLAY și condu. Verifică `Recording: ACTIVE`, calea și numărul de cadre.
    Eșantionarea țintește 20 ms; schimbările de mecanisme, autoaim, Triangle, L3 și R3
    sunt salvate imediat. Bufferul este golit cel puțin o dată la 0,5 s.
@@ -69,6 +122,51 @@ Directorul este `Constants.RECORDING_DIRECTORY`, implicit `/sdcard`. Numele sunt
    Fișierul există deja; nu se folosește `.tmp` și nu se redenumește nimic.
 5. Pune robotul în aceeași poziție fizică și orientare, apoi selectează replay-ul
    aceleiași alianțe. Verifică numărul de cadre și durata, apoi apasă PLAY.
+
+### Poziția de început a recorderului
+
+În `utils/Constants.java`, completează independent cele două seturi:
+
+| Recorder | X (inch) | Y (inch) | Orientare (grade) |
+| --- | --- | --- | --- |
+| Blue | `BLUE_RECORDER_START_X` | `BLUE_RECORDER_START_Y` | `BLUE_RECORDER_START_HEADING_DEG` |
+| Red | `RED_RECORDER_START_X` | `RED_RECORDER_START_Y` | `RED_RECORDER_START_HEADING_DEG` |
+
+Valorile inițiale pentru ambele culori sunt `(9, 9, 90°)`, aceeași origine ca în
+recorderul vechi; înlocuiește-le cu pozițiile măsurate pe teren. Recorderul
+citește constantele la INIT. Dacă le schimbi din Panels în timpul INIT,
+apasă D-pad sus pentru a le reaplica. Conversia grade → radiani se face în cod.
+Constantele generale `LEFT_START_X`, `RIGHT_START_X`, `START_Y` și
+`START_HEADING_DEG` rămân pentru selecția manuală stânga/dreapta din driving.
+
+Primul cadru CSV conține poziția efectiv selectată. Replay-ul își ia originea
+din acel cadru; schimbarea constantelor nu modifică înregistrările existente.
+Pentru o origine nouă, înregistrează din nou traseul.
+
+### Poziția finală din replay → driving
+
+La terminarea unui replay pornit cu PLAY, inclusiv la STOP înainte de final,
+se salvează ultima poziție măsurată de follower: X, Y și heading în radiani.
+Se folosește estimarea reală a odometriei, nu destinația din ultimul rând CSV;
+această diferență contează dacă replay-ul are erori sau a ales segmente adaptive.
+
+Fișierul este `lastPose.txt` în `Constants.RECORDING_DIRECTORY`, implicit
+`/sdcard/lastPose.txt`, compatibil cu vechiul format de trei linii. O salvare
+completă înlocuiește poziția precedentă. Telemetria afișează `Replay position:
+SAVED` și coordonatele sau `SAVE FAILED` cu eroarea. Un INIT anulat/eșuat,
+recorderul și driving-ul nu suprascriu această poziție.
+
+După replay, fără să muți robotul:
+
+1. Selectează `Driving - Blue Alliance` sau `Driving - Red Alliance` și apasă INIT.
+2. Apasă **D-pad jos — Load saved position**, pe gamepad 1, înainte de PLAY.
+3. Verifică `Start pose source: Saved replay position` și coordonatele afișate.
+4. Apasă PLAY; driving-ul continuă din poziția încărcată.
+
+Dacă fișierul lipsește, e incomplet sau conține valori invalide, telemetria
+afișează eroarea și poziția curent selectată rămâne neschimbată. Nu se mai
+folosesc coordonate fictive de rezervă. Poziția salvată este comună celor două
+culori și reprezintă ultimul replay rulat.
 
 Dacă încărcarea CSV-ului sau inițializarea eșuează, replay-ul oprește motoarele
 și păstrează pe ecran `Replay error` și calea fișierului până apeși STOP. PLAY nu
