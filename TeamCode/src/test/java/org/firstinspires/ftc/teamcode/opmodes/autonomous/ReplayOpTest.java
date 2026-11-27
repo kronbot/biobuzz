@@ -279,21 +279,7 @@ public class ReplayOpTest {
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(mismatch, true, false));
     }
 
-    @Test public void interpolatesOnlyContinuousEnabledShooterFrames() {
-        ReplayOp.RobotFrame on = new ReplayOp.RobotFrame(shooterRow(0, true, 1000, false, false).split(","));
-        ReplayOp.RobotFrame faster = new ReplayOp.RobotFrame(shooterRow(1, true, 2000, false, false).split(","));
-        ReplayOp.RobotFrame off = new ReplayOp.RobotFrame(shooterRow(1, false, 0, false, false).split(","));
-        assertEquals(1500, ReplayOp.interpolateShooterVelocity(on, faster, 0.5), 0);
-        assertEquals(1000, ReplayOp.interpolateShooterVelocity(on, off, 0.9), 0);
-        assertEquals(0, ReplayOp.interpolateShooterVelocity(off, faster, 0.9), 0);
-        for (boolean wait : new boolean[]{true, false}) {
-            ReplayOp.RobotFrame boundary = new ReplayOp.RobotFrame(
-                    shooterRow(1, true, 2000, wait, !wait).split(","));
-            assertEquals(1000, ReplayOp.interpolateShooterVelocity(on, boundary, 0.9), 0);
-        }
-    }
-
-    @Test public void holdsPreMarkerVelocityThroughWaitAndAppliesMarkerAfterResume() {
+    @Test public void holdsPreMarkerEnabledStateThroughWaitAndAppliesMarkerAfterResume() {
         for (boolean detected : new boolean[]{true, false}) {
             org.firstinspires.ftc.teamcode.mechanisms.ShooterController shooter =
                     new org.firstinspires.ftc.teamcode.mechanisms.ShooterController();
@@ -301,17 +287,19 @@ public class ReplayOpTest {
                     shooterRow(0, true, 1500, false, false).split(","));
             ReplayOp.RobotFrame marker = new ReplayOp.RobotFrame(
                     shooterRow(1, false, 0, true, false).split(","));
+            shooter.observeDistance(200);
+            double expected = org.firstinspires.ftc.teamcode.mechanisms.ShooterController.velocityForDistance(200);
             ReplayTimeline timeline = new ReplayTimeline(java.util.Arrays.asList(before, marker));
             assertTrue(timeline.advance(10));
             ReplayOp.applyShooterFrame(shooter, before, timeline.isWaiting());
             assertTrue(timeline.advance(10));
             ReplayOp.applyShooterFrame(shooter, marker, timeline.isWaiting());
-            assertEquals(1500, shooter.getTargetVelocity(), 0);
+            assertEquals(expected, shooter.getTargetVelocity(), 0);
             shooter.update();
             assertFalse(timeline.finishWait(11, false));
-            assertEquals(1500, shooter.getTargetVelocity(), 0);
+            assertEquals(expected, shooter.getTargetVelocity(), 0);
             assertTrue(timeline.finishWait(detected ? 11 : 13, detected));
-            ReplayOp.applyInterpolatedShooterFrame(shooter, marker, marker, 0);
+            ReplayOp.applyShooterFrame(shooter, marker, false);
             assertFalse(shooter.isOn());
         }
     }
@@ -321,13 +309,15 @@ public class ReplayOpTest {
                 new org.firstinspires.ftc.teamcode.mechanisms.ShooterController();
         ReplayOp.RobotFrame marker = new ReplayOp.RobotFrame(
                 shooterRow(0, true, 1500, true, false).split(","));
+        shooter.observeDistance(200);
+        double expected = org.firstinspires.ftc.teamcode.mechanisms.ShooterController.velocityForDistance(200);
         ReplayTimeline timeline = new ReplayTimeline(java.util.Arrays.asList(marker, marker));
         assertTrue(timeline.advance(0));
         ReplayOp.applyShooterFrame(shooter, marker, timeline.isWaiting());
         assertFalse(shooter.isOn());
         assertTrue(timeline.finishWait(1, true));
-        ReplayOp.applyInterpolatedShooterFrame(shooter, marker, marker, 0);
-        assertEquals(1500, shooter.getTargetVelocity(), 0);
+        ReplayOp.applyShooterFrame(shooter, marker, false);
+        assertEquals(expected, shooter.getTargetVelocity(), 0);
     }
     @Test public void liveAimOwnsRotationEvenWhenRecordedHeadingDisagrees() {
         assertEquals(0.2, ReplayOp.selectReplayTurn(true, 0.2, -0.5, -0.3), 0);
@@ -377,18 +367,5 @@ public class ReplayOpTest {
         }
     }
 
-    @Test public void interpolatesBackspinWithoutCrossingStopWaitOrPoseReset() {
-        ReplayOp.RobotFrame on = new ReplayOp.RobotFrame(shooterRow(0, true, 1000, false, false).split(","));
-        ReplayOp.RobotFrame faster = new ReplayOp.RobotFrame(shooterRow(1, true, 2000, false, false).split(","));
-        ReplayOp.RobotFrame off = new ReplayOp.RobotFrame(shooterRow(1, false, 0, false, false).split(","));
-        assertEquals(3600, ReplayOp.interpolateBackspinVelocity(on, faster, 0.5), 0);
-        assertEquals(2400, ReplayOp.interpolateBackspinVelocity(on, off, 0.9), 0);
-        assertEquals(0, ReplayOp.interpolateBackspinVelocity(off, faster, 0.9), 0);
-        for (boolean wait : new boolean[]{true, false}) {
-            ReplayOp.RobotFrame boundary = new ReplayOp.RobotFrame(
-                    shooterRow(1, true, 2000, wait, !wait).split(","));
-            assertEquals(2400, ReplayOp.interpolateBackspinVelocity(on, boundary, 0.9), 0);
-        }
-    }
 
 }

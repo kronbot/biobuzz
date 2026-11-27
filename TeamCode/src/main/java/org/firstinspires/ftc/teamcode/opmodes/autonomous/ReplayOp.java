@@ -306,7 +306,7 @@ public abstract class ReplayOp extends LinearOpMode {
                 commandStrafe /= translationMagnitude;
             }
 
-            applyInterpolatedShooterFrame(robot.shooter, a, b, interpolation);
+            applyShooterFrame(robot.shooter, a, false);
             robot.intake.setPower(a.intakePower);
             robot.transfer.setPower(a.transferPower);
             robot.follower.setTeleOpDrive(
@@ -351,26 +351,8 @@ public abstract class ReplayOp extends LinearOpMode {
     static void applyShooterFrame(ShooterController shooter, RobotFrame frame, boolean waiting) {
         // A marker's commands execute only after its wait. Earlier transitions must not be skipped.
         if (!waiting) {
-            shooter.setReplayVelocities(frame.shooterTargetVelocity, frame.backspinTargetVelocity);
+            shooter.setReplayEnabled(frame.shooterEnabled);
         }
-    }
-
-    static double interpolateShooterVelocity(RobotFrame a, RobotFrame b, double amount) {
-        if (!a.shooterEnabled) return 0;
-        if (!b.shooterEnabled || b.poseReset || b.waitForAprilTag) return a.shooterTargetVelocity;
-        return lerp(a.shooterTargetVelocity, b.shooterTargetVelocity, amount);
-    }
-
-    static double interpolateBackspinVelocity(RobotFrame a, RobotFrame b, double amount) {
-        if (!a.shooterEnabled) return 0;
-        if (!b.shooterEnabled || b.poseReset || b.waitForAprilTag) return a.backspinTargetVelocity;
-        return lerp(a.backspinTargetVelocity, b.backspinTargetVelocity, amount);
-    }
-
-    static void applyInterpolatedShooterFrame(ShooterController shooter,
-                                              RobotFrame a, RobotFrame b, double amount) {
-        shooter.setReplayVelocities(interpolateShooterVelocity(a, b, amount),
-                interpolateBackspinVelocity(a, b, amount));
     }
 
     static double selectReplayTurn(boolean aiming, double liveTurn,

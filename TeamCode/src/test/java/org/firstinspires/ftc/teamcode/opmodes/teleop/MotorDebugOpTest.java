@@ -15,6 +15,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -46,7 +47,7 @@ public class MotorDebugOpTest {
         MotorDebugOp.Menu menu = new MotorDebugOp.Menu();
         String[] expected = {"Drivetrain", "Intake + transfer", "Transfer", "Intake",
                 "Shooter", "Backspin", "Transfer + shooter + backspin",
-                "Transfer + shooter + backspin + hood", "Hood"};
+                "Transfer + shooter + backspin + hood + intake", "Hood"};
         for (String label : expected) {
             assertEquals(label, menu.group().label);
             menu.update(false, false, false, true, false, false);
@@ -392,14 +393,20 @@ public class MotorDebugOpTest {
         menu.update(false, false, false, false, false, false);
         menu.row = 5; // Backspin direction.
         menu.update(false, false, false, true, false, false);
+        menu.update(false, false, false, false, false, false);
+        // Editing backspin must not change the intake's default reversed direction.
+        assertTrue(menu.reversed[MotorDebugOp.Motor.INTAKE.ordinal()]);
+        menu.row = 6; // Intake direction.
+        menu.update(false, false, false, true, false, false);
         assertEquals(0.15, menu.power(), 1e-9);
         assertEquals(91, menu.hoodAngleDeg, 0);
         assertFalse(menu.reversed[MotorDebugOp.Motor.TRANSFER.ordinal()]);
         assertTrue(menu.reversed[MotorDebugOp.Motor.SHOOTER.ordinal()]);
         assertFalse(menu.reversed[MotorDebugOp.Motor.BACKSPIN.ordinal()]);
+        assertFalse(menu.reversed[MotorDebugOp.Motor.INTAKE.ordinal()]);
         menu.row = 0;
         menu.update(true, false, false, false, false, false);
-        assertEquals(5, menu.row);
+        assertEquals(6, menu.row);
         menu.update(false, true, false, false, false, false);
         assertEquals(0, menu.row);
     }
@@ -412,10 +419,16 @@ public class MotorDebugOpTest {
     }
 
     private void assertCombinedPower(Map<String, MotorState> devices, double power) {
+        assertMotorPower(devices, power, MotorDebugOp.Motor.TRANSFER, MotorDebugOp.Motor.SHOOTER,
+                MotorDebugOp.Motor.BACKSPIN, MotorDebugOp.Motor.INTAKE);
+    }
+
+    private void assertMotorPower(Map<String, MotorState> devices, double power,
+                                  MotorDebugOp.Motor... selectedMotors) {
         for (MotorDebugOp.Motor motor : MotorDebugOp.Motor.values()) {
             MotorState state = devices.get(motor.hardwareName);
             if (state == null) continue;
-            boolean selected = MotorDebugOp.Group.TRANSFER_SHOOTER_BACKSPIN_HOOD.contains(motor);
+            boolean selected = Arrays.asList(selectedMotors).contains(motor);
             assertEquals(motor.hardwareName, selected ? power : 0, state.power, 1e-9);
         }
     }
@@ -440,7 +453,7 @@ public class MotorDebugOpTest {
         op.loop();
     }
 
-    @Test public void combinedGroupRunsThreeMotorsAndHoodAndStopsAllOnReleaseCancelOrStop() {
+    @Test public void combinedGroupRunsFourMotorsAndHoodAndStopsAllOnReleaseCancelOrStop() {
         Map<String, MotorState> devices = allMotors();
         HoodState hood = new HoodState();
         MotorDebugOp op = opMode(devices, hood);
@@ -588,7 +601,7 @@ public class MotorDebugOpTest {
     }
 
     @Test public void anyMissingCombinedMechanismBlocksTheWholeGroup() {
-        for (String missing : new String[]{"transfer", "shooter", "backspin", "hood"}) {
+        for (String missing : new String[]{"transfer", "shooter", "backspin", "hood", "intake"}) {
             Map<String, MotorState> devices = allMotors();
             devices.remove(missing);
             HoodState hood = missing.equals("hood") ? null : new HoodState();
@@ -629,7 +642,8 @@ public class MotorDebugOpTest {
         op.loop();
         op.gamepad1.a = true;
         op.loop();
-        assertCombinedPower(devices, 0.1);
+        assertMotorPower(devices, 0.1, MotorDebugOp.Motor.TRANSFER,
+                MotorDebugOp.Motor.SHOOTER, MotorDebugOp.Motor.BACKSPIN);
         op.stop();
     }
 }

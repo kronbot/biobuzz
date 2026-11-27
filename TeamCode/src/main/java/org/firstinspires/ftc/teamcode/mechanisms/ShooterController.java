@@ -18,7 +18,7 @@ public class ShooterController implements Mechanism {
     private double hoodTargetAngleDeg = Double.NaN;
     private double targetVelocity;
     private double backspinTargetVelocity;
-    private boolean replayVelocities;
+    private boolean replayEnabled;
     private double distanceCm = Double.NaN;
     private String status = "OFF";
 
@@ -153,7 +153,7 @@ public class ShooterController implements Mechanism {
 
     /** Set a shooter velocity and derive the backspin from the current transmission. */
     public void setTargetVelocity(double velocity) {
-        replayVelocities = false;
+        replayEnabled = false;
         if (!validVelocity(velocity)) {
             turnOff();
             if (velocity != 0) status = "Invalid shooter velocity";
@@ -164,20 +164,14 @@ public class ShooterController implements Mechanism {
         update();
     }
 
-    /** Preserve recorded motor setpoints; only the hood follows the live distance. */
-    public void setReplayVelocities(double shooterVelocity, double backspinVelocity) {
-        if (shooterVelocity == 0 && backspinVelocity == 0) {
+    /** Replay supplies only the on/off state; all targets follow the live distance. */
+    public void setReplayEnabled(boolean enabled) {
+        if (!enabled) {
             turnOff();
-        } else if (!validVelocity(shooterVelocity) || !validVelocity(backspinVelocity)) {
-            turnOff();
-            status = "Invalid replay shooter/backspin velocities";
-        } else {
-            replayVelocities = true;
-            targetVelocity = shooterVelocity;
-            backspinTargetVelocity = backspinVelocity;
-            status = "ON (REPLAY)";
-            update();
+            return;
         }
+        replayEnabled = true;
+        update();
     }
 
     public void handleButtons(boolean startPressed, boolean stopPressed, double distanceCm) {
@@ -187,19 +181,34 @@ public class ShooterController implements Mechanism {
     }
 
     public void update() {
+        if (replayEnabled) {
+            if (!Double.isFinite(distanceCm) || distanceCm < 0) {
+                stopMotorsAndResetHood();
+                status = "Invalid replay robot position or aim target";
+                return;
+            }
+            if (!isCalibrationValid()) {
+                stopMotorsAndResetHood();
+                status = "Invalid replay distance/velocity/hood calibration";
+                return;
+            }
+            targetVelocity = velocityForDistance(distanceCm);
+            status = "ON (REPLAY LIVE)";
+        }
         if (!isOn()) {
             setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
             return;
         }
         if (!isHoodCalibrationValid()) {
-            turnOff();
+            stopMotorsAndResetHood();
             status = "Invalid hood angles or range; press X after fixing";
             return;
         }
-        double velocity = replayVelocities ? backspinTargetVelocity : backspinVelocityFor(targetVelocity);
+        double velocity = backspinVelocityFor(targetVelocity);
         if (!validVelocity(velocity)) {
-            turnOff();
-            status = "Invalid shooter/backspin diameters, gear ratios or velocity; press X after fixing";
+            stopMotorsAndResetHood();
+            status = "Invalid shooter/backspin diameters, gear ratios or velocity"
+                    + (replayEnabled ? "" : "; press X after fixing");
             return;
         }
         backspinTargetVelocity = velocity;
@@ -222,10 +231,15 @@ public class ShooterController implements Mechanism {
     }
 
     public void turnOff() {
-        replayVelocities = false;
+        replayEnabled = false;
+        stopMotorsAndResetHood();
+        status = "OFF";
+    }
+
+    private void stopMotorsAndResetHood() {
+        // Keep the replay request so valid live inputs can resume within the recorded ON interval.
         targetVelocity = 0;
         backspinTargetVelocity = 0;
-        status = "OFF";
         if (shooterMotor != null) shooterMotor.setPower(0);
         if (backspinMotor != null) backspinMotor.setPower(0);
         setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
@@ -248,7 +262,7 @@ public class ShooterController implements Mechanism {
     public double getBackspinMeasuredVelocity() { return backspinMotor == null ? 0 : backspinMotor.getVelocity(); }
     public double getBackspinPower() { return backspinMotor == null ? 0 : backspinMotor.getPower(); }
     public double getHoodTargetAngleDeg() { return hoodTargetAngleDeg; }
-    // Observing distance must never change the recorded replay setpoint.
+    // The next update uses this distance for replay velocities and the hood angle.
     public void observeDistance(double distanceCm) { this.distanceCm = distanceCm; }
     public double getDistanceCm() { return distanceCm; }
     public String getStatus() { return status; }

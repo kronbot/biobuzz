@@ -258,7 +258,7 @@ public class ShooterControllerTest {
             assertEquals(0, ShooterController.velocityForDistance(value), 0);
     }
 
-    @Test public void replaySetpointWorksWithoutDistanceCalibrationAndStopsInvalidCommands() {
+    @Test public void explicitSetpointWorksWithoutVelocityCalibrationAndStopsInvalidCommands() {
         Constants.SHOOTER_VELOCITY_1 = 0;
         shooter.setTargetVelocity(1700);
         shooter.observeDistance(300);
@@ -277,8 +277,11 @@ public class ShooterControllerTest {
     @Test public void robotStopClearsShooterCommand() {
         KronBot robot = new KronBot();
         robot.shooter.initialize(hardware());
-        robot.shooter.setTargetVelocity(1500);
+        robot.shooter.observeDistance(200);
+        robot.shooter.setReplayEnabled(true);
         robot.stop();
+        robot.shooter.observeDistance(300);
+        robot.shooter.update();
         assertFalse(robot.shooter.isOn());
         assertEquals(0, command, 0);
         assertEquals(0, backspinCommand, 0);
@@ -295,33 +298,92 @@ public class ShooterControllerTest {
         assertEquals(0, command, 0);
         assertEquals(0, backspinCommand, 0);
     }
-    @Test public void replayPreservesBothMotorSetpointsAcrossUpdatesAndCalibrationChanges() {
-        shooter.setReplayVelocities(1700, 3900);
-        Constants.SHOOTER_VELOCITY_1 = 0;
-        Constants.BACKSPIN_GEAR_RATIO = 2;
+    @Test public void replayRecalculatesBothMotorTargetsFromLiveDistanceAndCalibration() {
+        shooter.observeDistance(150);
+        shooter.setReplayEnabled(true);
+        assertEquals(1250, command, 1e-9);
+        assertEquals(3000, backspinCommand, 1e-9);
         shooter.observeDistance(300);
         shooter.update();
-        assertEquals(1700, command, 0);
-        assertEquals(3900, backspinCommand, 0);
-        shooter.setTargetVelocity(1000);
-        assertEquals(4800, backspinCommand, 1e-9);
-        shooter.setReplayVelocities(1700, 3900);
-        shooter.setReplayVelocities(0, 0);
+        assertEquals(2200, command, 1e-9);
+        assertEquals(5280, backspinCommand, 1e-9);
+        Constants.SHOOTER_VELOCITY_3 = 2400;
+        Constants.BACKSPIN_GEAR_RATIO = 2;
+        shooter.update();
+        assertEquals(2400, command, 1e-9);
+        assertEquals(11520, backspinCommand, 1e-9);
+        shooter.setReplayEnabled(false);
+        shooter.observeDistance(100);
         shooter.update();
         assertEquals(0, command, 0);
         assertEquals(0, backspinCommand, 0);
         assertFalse(shooter.isOn());
     }
 
-    @Test public void invalidReplayPairStopsBothMotors() {
-        for (double[] pair : new double[][]{{-1, 2400}, {1000, Double.NaN},
-                {Double.POSITIVE_INFINITY, 2400}, {0, 2400}, {1000, 0}}) {
-            shooter.setReplayVelocities(1000, 2400);
-            shooter.setReplayVelocities(pair[0], pair[1]);
+    @Test public void replayStopsOnInvalidLiveInputsAndRecoversOnlyWhileRecordedStateIsOn() {
+        shooter.observeDistance(100);
+        shooter.setReplayEnabled(true);
+        for (double invalid : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY}) {
+            shooter.observeDistance(invalid);
+            shooter.update();
             assertFalse(shooter.isOn());
             assertEquals(0, command, 0);
             assertEquals(0, backspinCommand, 0);
+            assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+            shooter.observeDistance(100);
+            shooter.update();
+            assertEquals(1000, command, 0);
+            assertEquals(2400, backspinCommand, 1e-9);
         }
+        Constants.SHOOTER_VELOCITY_1 = 0;
+        shooter.update();
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
+        shooter.setReplayEnabled(false);
+        Constants.SHOOTER_VELOCITY_1 = 1000;
+        shooter.update();
+        assertFalse(shooter.isOn());
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
+    }
+
+    @Test public void replayRequiresValidVelocityHoodAndTransmissionCalibration() {
+        shooter.observeDistance(100);
+        shooter.setReplayEnabled(true);
+        Constants.SHOOTER_VELOCITY_1 = 0;
+        shooter.update();
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        Constants.SHOOTER_VELOCITY_1 = 1000;
+        shooter.update();
+        assertEquals(1000, command, 0);
+        Constants.SHOOTER_HOOD_ANGLE_1_DEG = Double.NaN;
+        shooter.update();
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
+        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        Constants.SHOOTER_HOOD_ANGLE_1_DEG = 30;
+        shooter.update();
+        assertEquals(1000, command, 0);
+        Constants.BACKSPIN_GEAR_RATIO = 0;
+        shooter.update();
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
+        Constants.BACKSPIN_GEAR_RATIO = 1;
+        shooter.update();
+        assertEquals(1000, command, 0);
+        assertEquals(2400, backspinCommand, 1e-9);
+    }
+
+    @Test public void explicitVelocityCommandExitsLiveReplayMode() {
+        shooter.observeDistance(100);
+        shooter.setReplayEnabled(true);
+        shooter.setTargetVelocity(1700);
+        shooter.observeDistance(300);
+        shooter.update();
+        assertEquals(1700, command, 0);
+        assertEquals(4080, backspinCommand, 1e-9);
     }
 
     @Test public void hoodInterpolatesBothSegmentsAndClampsToEndpointAngles() {
@@ -383,33 +445,27 @@ public class ShooterControllerTest {
         assertEquals(1, hoodPosition, 1e-9);
     }
 
-    @Test public void replayHoodTracksLiveDistanceWithoutChangingRecordedVelocities() {
-        shooter.setReplayVelocities(1700, 3900);
-        // No observed distance yet: motors may run, but the hood stays neutral.
+    @Test public void replayHoodAndBothMotorsTrackLiveDistanceTogetherAndStopReturnsToNeutral() {
+        shooter.setReplayEnabled(true);
+        // Until a valid live distance arrives, both motors are off and the hood is neutral.
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
         assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
-        Constants.SHOOTER_VELOCITY_1 = 0;
-        Constants.BACKSPIN_GEAR_RATIO = 2;
-        shooter.observeDistance(250);
+        shooter.observeDistance(150);
         shooter.update();
-        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
+        assertEquals(45, shooter.getHoodTargetAngleDeg(), 0);
+        assertEquals(1250, command, 0);
+        assertEquals(3000, backspinCommand, 1e-9);
         shooter.observeDistance(300);
         shooter.update();
         assertEquals(120, shooter.getHoodTargetAngleDeg(), 0);
-        assertEquals(1700, command, 0);
-        assertEquals(3900, backspinCommand, 0);
-        for (double distance : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY}) {
-            shooter.observeDistance(distance);
-            shooter.update();
-            assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
-            assertEquals(1700, command, 0);
-            assertEquals(3900, backspinCommand, 0);
-        }
-        Constants.SHOOTER_DISTANCE_2_CM = 100;
-        shooter.observeDistance(300);
+        assertEquals(2200, command, 0);
+        assertEquals(5280, backspinCommand, 1e-9);
+        shooter.turnOff();
+        shooter.observeDistance(100);
         shooter.update();
-        assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
-        assertEquals(1700, command, 0);
-        shooter.setReplayVelocities(0, 0);
+        assertEquals(0, command, 0);
+        assertEquals(0, backspinCommand, 0);
         assertEquals(90, shooter.getHoodTargetAngleDeg(), 0);
         assertEquals(0.5, hoodPosition, 1e-9);
     }
