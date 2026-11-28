@@ -37,6 +37,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
     private boolean initAttempted;
     private boolean initialized;
     private boolean stopped;
+    private boolean autoAimEnabled;
     private String initializationError;
 
     protected AllianceDrivingTeleOp(KronBot robot, boolean blueAlliance) {
@@ -146,13 +147,17 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
     }
 
     private void handleDrivingButtons() {
-        if (controls.triangle.justPressed() && robot.drive.isManual()) {
+        if (controls.square.justPressed() && robot.drive.isManual()) {
             robot.drive.toggleFieldCentric();
         }
     }
 
     private void updateAutoAim() {
-        if (controls.leftTrigger.getValue() > 0.5 && robot.drive.isManual()) {
+        if (controls.triangle.justPressed()) {
+            autoAimEnabled = !autoAimEnabled;
+        }
+
+        if (autoAimEnabled && robot.drive.isManual()) {
             robot.drive.startAiming();
         } else {
             robot.drive.stopAiming();
@@ -178,14 +183,19 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
     }
 
     private void handleIntakeAndTransferButtons() {
-        if (controls.rightBumper.isPressed()) {
+        if (controls.rightTrigger.pressed()) {
             robot.intake.turnOn(false);
-            robot.transfer.turnOn(false);
-        } else if (controls.leftBumper.isPressed()) {
+        } else if (controls.rightBumper.isPressed()) {
             robot.intake.turnOn(true);
-            robot.transfer.turnOn(true);
         } else {
             robot.intake.turnOff();
+        }
+
+        if (controls.leftTrigger.pressed()) {
+            robot.transfer.turnOn(false);
+        } else if (controls.leftBumper.isPressed()) {
+            robot.transfer.turnOn(true);
+        } else {
             robot.transfer.turnOff();
         }
     }
@@ -298,11 +308,11 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         robot.intake.telemetry(telemetry);
         robot.transfer.telemetry(telemetry);
         robot.vision.telemetry(telemetry);
-        telemetry.addLine("Triangle: field centric");
+        telemetry.addLine("Triangle: toggle autoaim | Square: field centric");
         telemetry.addLine(robot.transfer.isAvailable()
-                ? "Hold R1: intake + transfer forward | Hold L1: reverse | Release: stop"
-                : "Hold R1: intake forward | Hold L1: reverse | Release: stop (transfer disabled)");
-        telemetry.addLine("L2 > 50%: autoaim | Basket: automatic by Y | L3: reset pose");
+                ? "Intake R2: forward, R1: reverse | Transfer L2: forward, L1: reverse"
+                : "Intake R2: forward, R1: reverse | Transfer disabled");
+        telemetry.addLine("Basket: automatic by Y | L3: reset pose");
         telemetry.addLine("Limelight pipeline follows the aim basket");
     }
 

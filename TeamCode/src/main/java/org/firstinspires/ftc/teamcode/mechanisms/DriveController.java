@@ -131,7 +131,7 @@ public final class DriveController implements Mechanism {
             resetAimPid();
             return false;
         }
-        // The trigger calls this every loop; preserve PID history while held.
+        // TeleOp and replay call this every loop while aiming; preserve PID history.
         if (!aimingAtTarget) {
             resetAimPid();
         }
