@@ -351,7 +351,8 @@ public abstract class ReplayOp extends LinearOpMode {
     static void applyShooterFrame(ShooterController shooter, RobotFrame frame, boolean waiting) {
         // A marker's commands execute only after its wait. Earlier transitions must not be skipped.
         if (!waiting) {
-            shooter.setReplayEnabled(frame.shooterEnabled);
+            shooter.setReplayState(frame.shooterEnabled, frame.aimingAtTarget,
+                    frame.shooterTargetVelocity, frame.backspinTargetVelocity);
         }
     }
 
@@ -630,10 +631,10 @@ public abstract class ReplayOp extends LinearOpMode {
             waitForAprilTag = values.length >= RecordingFormat.WAIT_COLUMN_COUNT && "1".equals(values[25]);
             shooterEnabled = values.length >= RecordingFormat.SHOOTER_COLUMN_COUNT && "1".equals(values[26]);
             shooterTargetVelocity = shooterEnabled ? Double.parseDouble(values[27]) : 0;
-            // Pre-merge recordings stored only the shooter; use today's transmission for backspin.
+            // Pre-merge recordings stored only the shooter; use the current manual default.
             backspinTargetVelocity = !shooterEnabled ? 0
                     : (values.length == RecordingFormat.COLUMN_COUNT ? Double.parseDouble(values[28])
-                    : ShooterController.backspinVelocityFor(shooterTargetVelocity));
+                    : Constants.MANUAL_BACKSPIN_VELOCITY);
         }
 
         DriveCommand feedforward() {

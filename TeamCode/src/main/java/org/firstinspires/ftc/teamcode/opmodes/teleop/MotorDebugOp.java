@@ -6,12 +6,10 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.Servo;
 
-import org.firstinspires.ftc.teamcode.mechanisms.ShooterController;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 
-/** Direct motor/hood test: no follower, camera, distance calibration or velocity PID. */
+/** Direct motor test: no follower, camera, distance calibration or velocity PID. */
 @TeleOp(name = "Debug - Motors", group = Constants.MAIN_GROUP)
 public final class MotorDebugOp extends OpMode {
     enum Motor {
@@ -37,26 +35,18 @@ public final class MotorDebugOp extends OpMode {
         SHOOTER("Shooter", Motor.SHOOTER), BACKSPIN("Backspin", Motor.BACKSPIN),
         TRANSFER_SHOOTER_BACKSPIN("Transfer + shooter + backspin",
                 Motor.TRANSFER, Motor.SHOOTER, Motor.BACKSPIN),
-        TRANSFER_SHOOTER_BACKSPIN_HOOD("Transfer + shooter + backspin + hood + intake", true,
-                Motor.TRANSFER, Motor.SHOOTER, Motor.BACKSPIN, Motor.INTAKE),
-        HOOD("Hood", true);
+        TRANSFER_SHOOTER_BACKSPIN_INTAKE("Transfer + shooter + backspin + intake",
+                Motor.TRANSFER, Motor.SHOOTER, Motor.BACKSPIN, Motor.INTAKE);
 
         final String label;
-        final boolean hasHood;
         final Motor[] motors;
 
         Group(String label, Motor... motors) {
-            this(label, false, motors);
-        }
-
-        Group(String label, boolean hasHood, Motor... motors) {
             this.label = label;
-            this.hasHood = hasHood;
             this.motors = motors;
         }
 
-        int hoodAngleRow() { return hasHood ? (motors.length == 0 ? 1 : 2) : -1; }
-        int firstMotorRow() { return hasHood ? hoodAngleRow() + 1 : 2; }
+        int firstMotorRow() { return 2; }
         int rowCount() { return firstMotorRow() + motors.length; }
 
         boolean contains(Motor motor) {
@@ -70,7 +60,6 @@ public final class MotorDebugOp extends OpMode {
         int groupIndex;
         int row;
         int powerStep = 2; // 10%, adjustable in steps of 5%.
-        double hoodAngleDeg = Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG;
         final boolean[] reversed = new boolean[Motor.values().length];
         private boolean armed;
         private boolean wasUp, wasDown, wasLeft, wasRight;
@@ -95,10 +84,7 @@ public final class MotorDebugOp extends OpMode {
             wasRight = right;
 
             boolean navigation = upPressed || downPressed || leftPressed || rightPressed;
-            // Editing only the hood angle preserves an armed run. Changing rows never does.
-            boolean angleAdjustment = !upPressed && !downPressed
-                    && row == group().hoodAngleRow() && leftPressed != rightPressed;
-            boolean stopForNavigation = navigation && !angleAdjustment;
+            boolean stopForNavigation = navigation;
             if (upPressed != downPressed) {
                 row = Math.floorMod(row + (downPressed ? 1 : -1), group().rowCount());
             }
@@ -106,13 +92,6 @@ public final class MotorDebugOp extends OpMode {
                 int step = rightPressed ? 1 : -1;
                 if (row == 0) {
                     groupIndex = Math.floorMod(groupIndex + step, Group.values().length);
-                } else if (row == group().hoodAngleRow()) {
-                    if (ShooterController.isHoodAngleValid(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG)) {
-                        double angle = Double.isFinite(hoodAngleDeg)
-                                ? hoodAngleDeg : Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG;
-                        hoodAngleDeg = Math.max(Constants.SHOOTER_HOOD_MIN_ANGLE_DEG,
-                                Math.min(Constants.SHOOTER_HOOD_MAX_ANGLE_DEG, angle + step));
-                    }
                 } else if (row == 1) {
                     powerStep = Math.max(0, Math.min(20, powerStep + step));
                 } else {
@@ -134,10 +113,6 @@ public final class MotorDebugOp extends OpMode {
             new DcMotorSimple.Direction[Motor.values().length];
     private Menu menu;
     private boolean running;
-    private Servo hoodServo;
-    private boolean hoodReversed;
-    private double hoodCommandAngleDeg = Double.NaN;
-    private double hoodCommandPosition = Double.NaN;
 
     @Override public void init() {
         menu = new Menu();
@@ -157,12 +132,6 @@ public final class MotorDebugOp extends OpMode {
                 device.setZeroPowerBehavior(motor == Motor.SHOOTER || motor == Motor.BACKSPIN
                         ? DcMotor.ZeroPowerBehavior.FLOAT : DcMotor.ZeroPowerBehavior.BRAKE);
             }
-            hoodServo = hardwareMap.tryGet(Servo.class, "hood");
-            if (hoodServo != null) {
-                hoodReversed = Constants.SHOOTER_HOOD_REVERSED;
-                hoodServo.setDirection(hoodReversed ? Servo.Direction.REVERSE : Servo.Direction.FORWARD);
-                setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
-            }
         } catch (RuntimeException error) {
             stop();
             throw error;
@@ -173,7 +142,6 @@ public final class MotorDebugOp extends OpMode {
     @Override public void init_loop() {
         readMenu();
         menu.disarm();
-        setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
         showMenu(false);
     }
 
@@ -195,8 +163,6 @@ public final class MotorDebugOp extends OpMode {
                 }
                 device.setPower(running && menu.group().contains(motor) ? menu.power() : 0);
             }
-            setHoodAngle(running && menu.group().hasHood
-                    ? menu.hoodAngleDeg : Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
             showMenu(true);
         } catch (RuntimeException error) {
             stop();
@@ -210,51 +176,20 @@ public final class MotorDebugOp extends OpMode {
     }
 
     private boolean groupAvailable() {
-        if (menu.group().hasHood && !hoodAvailable()) return false;
         for (Motor motor : menu.group().motors) {
             if (motors[motor.ordinal()] == null) return false;
         }
         return true;
     }
 
-    private boolean hoodAvailable() {
-        return hoodServo != null
-                && ShooterController.isHoodAngleValid(menu.hoodAngleDeg)
-                && ShooterController.isHoodAngleValid(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
-    }
-
-    private void setHoodAngle(double angleDeg) {
-        if (hoodServo == null || !ShooterController.isHoodAngleValid(angleDeg)) return;
-        double position = ShooterController.hoodPositionForAngle(angleDeg);
-        hoodServo.setPosition(position);
-        hoodCommandAngleDeg = angleDeg;
-        hoodCommandPosition = position;
-    }
-
     private void showMenu(boolean active) {
         telemetry.addLine("SUS/JOS: rand | STANGA/DREAPTA: modifica");
         telemetry.addLine("Tine X (PS) / A (Xbox): ruleaza | O / B: stop");
-        telemetry.addLine(menu.group().hasHood
-                ? "Unghi hood: reglaj live cu X/A tinut; alte modificari cer eliberare X/A"
-                : "Dupa modificari: elibereaza X/A, apoi apasa din nou");
+        telemetry.addLine("Dupa modificari: elibereaza X/A, apoi apasa din nou");
         telemetry.addData(mark(0) + "Grup", "%d/%d: %s",
                 menu.groupIndex + 1, Group.values().length, menu.group().label);
         if (menu.group().motors.length > 0) {
             telemetry.addData(mark(1) + "Putere", "%.0f%% (pas 5%%)", menu.power() * 100);
-        }
-        if (menu.group().hasHood) {
-            telemetry.addData(mark(menu.group().hoodAngleRow()) + "Unghi hood",
-                    "%.1f deg (pas 1 deg)", menu.hoodAngleDeg);
-            telemetry.addData("Hood interval / neutru", "%.1f..%.1f / %.1f deg",
-                    Constants.SHOOTER_HOOD_MIN_ANGLE_DEG, Constants.SHOOTER_HOOD_MAX_ANGLE_DEG,
-                    Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
-            telemetry.addData("Hood sens (din constante)", hoodReversed ? "REVERSE" : "FORWARD");
-            if (hoodServo == null) {
-                telemetry.addData("Hood", "LIPSESTE din configuratia FTC");
-            } else {
-                telemetry.addData("Hood comanda", "%.1f deg | pozitie FTC %.3f",
-                        hoodCommandAngleDeg, hoodCommandPosition);
-            }
         }
         for (int i = 0; i < menu.group().motors.length; i++) {
             Motor motor = menu.group().motors[i];
@@ -262,12 +197,7 @@ public final class MotorDebugOp extends OpMode {
                     menu.reversed[motor.ordinal()] ? "REVERSE" : "FORWARD");
         }
         telemetry.addData("Stare", status(active));
-        telemetry.addLine(menu.group().hasHood
-                ? "X/A aplica unghiul; eliberarea sau O/B readuce hood-ul la neutru"
-                : "Test cu putere directa, fara PID de viteza");
-        if (menu.group().hasHood && menu.group().motors.length > 0) {
-            telemetry.addLine("X/A porneste si motoarele la puterea comuna selectata, fara PID de viteza");
-        }
+        telemetry.addLine("Test cu putere directa, fara PID de viteza");
         for (Motor motor : menu.group().motors) {
             DcMotorEx device = motors[motor.ordinal()];
             if (device == null) {
@@ -284,13 +214,10 @@ public final class MotorDebugOp extends OpMode {
 
     private String status(boolean active) {
         if (!groupAvailable()) {
-            if (menu.group().hasHood && !hoodAvailable()) {
-                return hoodServo == null ? "BLOCAT: servo hood lipsa" : "BLOCAT: unghi/neutru/interval invalid";
-            }
             return "BLOCAT: motor lipsa in grup";
         }
-        if (!active) return "INIT: motoare oprite, hood neutru";
-        return running && (menu.group().hasHood || menu.powerStep > 0) ? "RULEAZA" : "OPRIT";
+        if (!active) return "INIT: motoare oprite";
+        return running && menu.powerStep > 0 ? "RULEAZA" : "OPRIT";
     }
 
     @Override public void stop() {
@@ -307,12 +234,6 @@ public final class MotorDebugOp extends OpMode {
                 if (failure == null) failure = error;
                 else failure.addSuppressed(error);
             }
-        }
-        try {
-            setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
-        } catch (RuntimeException error) {
-            if (failure == null) failure = error;
-            else failure.addSuppressed(error);
         }
         if (failure != null) throw failure;
     }

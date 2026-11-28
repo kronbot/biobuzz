@@ -288,7 +288,7 @@ public class ReplayOpTest {
             ReplayOp.RobotFrame marker = new ReplayOp.RobotFrame(
                     shooterRow(1, false, 0, true, false).split(","));
             shooter.observeDistance(200);
-            double expected = org.firstinspires.ftc.teamcode.mechanisms.ShooterController.velocityForDistance(200);
+            double expected = 1500;
             ReplayTimeline timeline = new ReplayTimeline(java.util.Arrays.asList(before, marker));
             assertTrue(timeline.advance(10));
             ReplayOp.applyShooterFrame(shooter, before, timeline.isWaiting());
@@ -310,7 +310,7 @@ public class ReplayOpTest {
         ReplayOp.RobotFrame marker = new ReplayOp.RobotFrame(
                 shooterRow(0, true, 1500, true, false).split(","));
         shooter.observeDistance(200);
-        double expected = org.firstinspires.ftc.teamcode.mechanisms.ShooterController.velocityForDistance(200);
+        double expected = 1500;
         ReplayTimeline timeline = new ReplayTimeline(java.util.Arrays.asList(marker, marker));
         assertTrue(timeline.advance(0));
         ReplayOp.applyShooterFrame(shooter, marker, timeline.isWaiting());
@@ -327,7 +327,7 @@ public class ReplayOpTest {
         assertEquals(1, ReplayOp.selectReplayTurn(false, 0, 0.9, 0.3), 0);
     }
 
-    @Test public void readsPreMergeShooterFormatAndDerivesBackspinFromCurrentTransmission() throws Exception {
+    @Test public void readsPreMergeShooterFormatAndUsesCurrentManualBackspinDefault() throws Exception {
         String first = shooterRow(0, true, 1600, false, false);
         String last = shooterRow(1, false, 0, true, false);
         File file = write(RecordingFormat.SHOOTER_HEADER,
@@ -335,8 +335,8 @@ public class ReplayOpTest {
                 last.substring(0, last.lastIndexOf(',')));
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
         assertEquals(1600, frames.get(0).shooterTargetVelocity, 0);
-        assertEquals(org.firstinspires.ftc.teamcode.mechanisms.ShooterController
-                .backspinVelocityFor(1600), frames.get(0).backspinTargetVelocity, 0);
+        assertEquals(org.firstinspires.ftc.teamcode.utils.Constants.MANUAL_BACKSPIN_VELOCITY,
+                frames.get(0).backspinTargetVelocity, 0);
         assertFalse(frames.get(1).shooterEnabled);
         assertEquals(0, frames.get(1).backspinTargetVelocity, 0);
         assertTrue(frames.get(1).waitForAprilTag);

@@ -138,7 +138,8 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         robot.drive.runManual(controls);
         robot.update();
         robot.shooter.handleButtons(controls.cross.justPressed(), controls.circle.isPressed(),
-                robot.drive.getSelectedAimDistanceCm());
+                robot.drive.getSelectedAimDistanceCm(), robot.drive.isAiming(),
+                controls.dpadUp.justPressed(), controls.dpadDown.justPressed());
         onRobotUpdated();
         logPsiKit();
         addDriverTelemetry();
@@ -304,7 +305,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         telemetry.addData("Alliance", allianceName);
         robot.drive.telemetry(telemetry);
         robot.shooter.telemetry(telemetry);
-        telemetry.addLine("X: start shooter | O: stop shooter (wheel coasts)");
+        telemetry.addLine("X: start shooter | O: stop | D-pad up/down: manual speeds +/-");
         robot.intake.telemetry(telemetry);
         robot.transfer.telemetry(telemetry);
         robot.vision.telemetry(telemetry);
