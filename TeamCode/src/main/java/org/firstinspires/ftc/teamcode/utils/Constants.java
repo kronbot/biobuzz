@@ -50,32 +50,26 @@ public final class Constants {
     public static double RED_RECORDER_START_Y = 9.0;
     public static double RED_RECORDER_START_HEADING_DEG = 90.0;
 
-    // Fixed-hood shot map. Velocities are encoder ticks/s, not RPM.
-    // Restored from the previous robot calibration; tune these points on the field.
+    // Shooter velocities are encoder ticks per second, not motor power or RPM.
     public static double SHOOTER_DISTANCE_1_CM = 10;
     public static double SHOOTER_DISTANCE_2_CM = 20;
     public static double SHOOTER_DISTANCE_3_CM = 30;
     public static double SHOOTER_VELOCITY_1 = 2000;
     public static double SHOOTER_VELOCITY_2 = 4000;
     public static double SHOOTER_VELOCITY_3 = 6000;
-    public static double BACKSPIN_VELOCITY_1 = 1300;
-    public static double BACKSPIN_VELOCITY_2 = 1700;
-    public static double BACKSPIN_VELOCITY_3 = 2100;
-    public static double SHOOTER_MAX_VELOCITY = 6000;
-    public static double BACKSPIN_MAX_VELOCITY = 2600;
 
-    // Temporarily keep auto-aim responsible only for robot alignment. Set this true to
-    // resume using the distance-based shooter and backspin curves above.
-    public static boolean AUTOAIM_SPEED_INTERPOLATION_ENABLED = false;
-    public static double AUTOAIM_FIXED_SHOOTER_VELOCITY = 1800;
-    public static double AUTOAIM_FIXED_BACKSPIN_VELOCITY = 1800;
-
-    // Manual mode starts here. D-pad up/down changes both targets by their own step.
-    public static double MANUAL_SHOOTER_VELOCITY = 1800;
-    public static double MANUAL_BACKSPIN_VELOCITY = 1800;
-    public static double MANUAL_SHOOTER_STEP = 100;
-    public static double MANUAL_BACKSPIN_STEP = 100;
-    public static double MANUAL_MIN_VELOCITY = 500;
+    // Servo named "hood". Direction is sampled at INIT; angles can be tuned live.
+    public static boolean SHOOTER_HOOD_REVERSED = false;
+    // Angle represented by FTC position 0 and 1, respectively (before REVERSE).
+    // Provisional 180-degree travel: calibrate these endpoints for the actual servo/linkage.
+    public static double SHOOTER_HOOD_MIN_ANGLE_DEG = 0.0;
+    public static double SHOOTER_HOOD_MAX_ANGLE_DEG = 180.0;
+    public static double SHOOTER_HOOD_NEUTRAL_ANGLE_DEG = 90.0;
+    // Provisional values, NOT a shot calibration. Each angle uses the matching distance above.
+    // Tune farther points to pivot the hood farther forward; numeric direction depends on mounting.
+    public static double SHOOTER_HOOD_ANGLE_1_DEG = 10.0;
+    public static double SHOOTER_HOOD_ANGLE_2_DEG = 90.0;
+    public static double SHOOTER_HOOD_ANGLE_3_DEG = 120.0;
 
     // PIDF configuration is sampled at INIT. Otherwise use the configured motor's defaults.
     public static boolean SHOOTER_CUSTOM_PIDF_ENABLED = false;
@@ -84,6 +78,11 @@ public final class Constants {
     public static double SHOOTER_KD = 0.0;
     public static double SHOOTER_KF = 0.0;
 
+    public static double SHOOTER_WHEEL_DIAMETER_CM = 6.0;
+    public static double BACKSPIN_WHEEL_DIAMETER_CM = 2.5;
+    // Motor revolutions per wheel revolution, including any external transmission.
+    public static double SHOOTER_GEAR_RATIO = 1.0;
+    public static double BACKSPIN_GEAR_RATIO = 1.0;
     // Sampled at INIT; verify wheel surface direction on the assembled robot.
     public static boolean BACKSPIN_REVERSED = true;
     public static boolean BACKSPIN_CUSTOM_PIDF_ENABLED = false;

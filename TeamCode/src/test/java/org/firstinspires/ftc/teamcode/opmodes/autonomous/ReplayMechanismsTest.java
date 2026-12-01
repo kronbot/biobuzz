@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.teamcode.mechanisms.ShooterController;
 import org.firstinspires.ftc.teamcode.utils.Constants;
@@ -18,29 +19,23 @@ import java.io.File;
 import java.io.FileWriter;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** CSV -> replay -> real fixed-hood shooter controller with motor commands captured. */
+/** CSV -> timeline -> real shooter controller, with motor/servo commands captured. */
 public class ReplayMechanismsTest {
     @Rule public TemporaryFolder directory = new TemporaryFolder();
     private final Map<Field, Object> originalConstants = new LinkedHashMap<>();
     private final ShooterController shooter = new ShooterController();
     private double shooterCommand;
     private double backspinCommand;
+    private double hoodPosition;
 
     private void configure(String name, double value) throws Exception {
         Field field = Constants.class.getField(name);
         originalConstants.put(field, field.get(null));
         field.setDouble(null, value);
-    }
-
-    private void configure(String name, boolean value) throws Exception {
-        Field field = Constants.class.getField(name);
-        originalConstants.put(field, field.get(null));
-        field.setBoolean(null, value);
     }
 
     @Before public void initializeMechanisms() throws Exception {
@@ -50,21 +45,32 @@ public class ReplayMechanismsTest {
         configure("SHOOTER_VELOCITY_1", 1000);
         configure("SHOOTER_VELOCITY_2", 1500);
         configure("SHOOTER_VELOCITY_3", 2200);
-        configure("BACKSPIN_VELOCITY_1", 700);
-        configure("BACKSPIN_VELOCITY_2", 1100);
-        configure("BACKSPIN_VELOCITY_3", 1700);
-        configure("SHOOTER_MAX_VELOCITY", 2600);
-        configure("BACKSPIN_MAX_VELOCITY", 2600);
-        configure("AUTOAIM_SPEED_INTERPOLATION_ENABLED", false);
-        configure("AUTOAIM_FIXED_SHOOTER_VELOCITY", 1800);
-        configure("AUTOAIM_FIXED_BACKSPIN_VELOCITY", 1800);
+        configure("SHOOTER_HOOD_MIN_ANGLE_DEG", 0);
+        configure("SHOOTER_HOOD_MAX_ANGLE_DEG", 180);
+        configure("SHOOTER_HOOD_NEUTRAL_ANGLE_DEG", 90);
+        configure("SHOOTER_HOOD_ANGLE_1_DEG", 30);
+        configure("SHOOTER_HOOD_ANGLE_2_DEG", 60);
+        configure("SHOOTER_HOOD_ANGLE_3_DEG", 120);
+        configure("SHOOTER_WHEEL_DIAMETER_CM", 6);
+        configure("BACKSPIN_WHEEL_DIAMETER_CM", 2.5);
+        configure("SHOOTER_GEAR_RATIO", 1);
+        // Deliberately differs from recorded backspin speeds: replay must use live calibration.
+        configure("BACKSPIN_GEAR_RATIO", 2);
         DcMotorEx shooterMotor = motor(false);
         DcMotorEx backspinMotor = motor(true);
+        Servo hood = (Servo) Proxy.newProxyInstance(Servo.class.getClassLoader(),
+                new Class<?>[]{Servo.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("setPosition")) hoodPosition = (Double) args[0];
+                    return null;
+                });
         shooter.initialize(new HardwareMap(null, null) {
             @Override public <T> T get(Class<? extends T> type, String name) {
-                if (name.equals("shooter")) return type.cast(shooterMotor);
-                if (name.equals("backspin")) return type.cast(backspinMotor);
-                throw new AssertionError("Unexpected hardware: " + name);
+                switch (name) {
+                    case "shooter": return type.cast(shooterMotor);
+                    case "backspin": return type.cast(backspinMotor);
+                    case "hood": return type.cast(hood);
+                    default: throw new AssertionError("Unexpected hardware: " + name);
+                }
             }
         });
     }
@@ -87,22 +93,9 @@ public class ReplayMechanismsTest {
         }
     }
 
-    private String row(double time, boolean wait, boolean aiming, boolean enabled,
-                       double velocity, double backspin) {
-        String[] values = new String[RecordingFormat.COLUMN_COUNT];
-        Arrays.fill(values, "0");
-        values[0] = Double.toString(time);
-        values[5] = "9";
-        values[6] = "9";
-        values[8] = "13";
-        values[19] = aiming ? "1" : "0";
-        values[20] = "1";
-        values[23] = "3";
-        values[25] = wait ? "1" : "0";
-        values[26] = enabled ? "1" : "0";
-        values[27] = Double.toString(velocity);
-        values[28] = Double.toString(backspin);
-        return String.join(",", values);
+    private String row(double time, boolean wait, double velocity, double backspin) {
+        return time + ",0,0,0,0,9,9,0,13,0,0,0,0,0,0,0,0,0,0,0,1,0,0,3,0,"
+                + (wait ? 1 : 0) + "," + (velocity > 0 ? 1 : 0) + "," + velocity + "," + backspin;
     }
 
     private List<ReplayOp.RobotFrame> load(String... rows) throws Exception {
@@ -114,41 +107,125 @@ public class ReplayMechanismsTest {
         return ReplayOp.loadRecording(file, true, false);
     }
 
-    @Test public void manualReplayUsesBothRecordedMotorTargets() throws Exception {
-        List<ReplayOp.RobotFrame> frames = load(
-                row(0, false, false, true, 1400, 900),
-                row(1, false, false, true, 1800, 1300));
-        ReplayOp.applyShooterFrame(shooter, frames.get(0), false);
-        assertEquals(1400, shooterCommand, 0);
-        assertEquals(900, backspinCommand, 0);
-        ReplayOp.applyShooterFrame(shooter, frames.get(1), false);
-        assertEquals(1800, shooterCommand, 0);
-        assertEquals(1300, backspinCommand, 0);
+    private void assertCommands(double velocity, double backspin, double hoodAngle) {
+        assertEquals(velocity, shooterCommand, 1e-9);
+        assertEquals(backspin, backspinCommand, 1e-9);
+        assertEquals(hoodAngle, shooter.getHoodTargetAngleDeg(), 1e-9);
+        assertEquals(hoodAngle / 180, hoodPosition, 1e-9);
     }
 
-    @Test public void automaticReplayUsesFixedSpeedsAndIgnoresDistance() throws Exception {
-        List<ReplayOp.RobotFrame> frames = load(
-                row(0, false, true, true, 1, 1),
-                row(1, false, true, true, 2, 2));
+    @Test public void recordedSpeedsAreIgnoredWhileBothMotorsAndHoodTrackLiveDistance() throws Exception {
+        List<ReplayOp.RobotFrame> frames = load(row(0, false, 1000, 2300),
+                row(1, false, 2000, 4100));
         shooter.observeDistance(150);
         ReplayOp.applyShooterFrame(shooter, frames.get(0), false);
-        assertEquals(1800, shooterCommand, 0);
-        assertEquals(1800, backspinCommand, 0);
-        shooter.observeDistance(250);
+        assertCommands(1250, 6000, 45);
+        // A different recorded speed must have no effect at the same live distance.
+        ReplayOp.applyShooterFrame(shooter, frames.get(1), false);
+        assertCommands(1250, 6000, 45);
+        shooter.observeDistance(300);
         shooter.update();
-        assertEquals(1800, shooterCommand, 0);
-        assertEquals(1800, backspinCommand, 0);
+        assertCommands(2200, 10560, 120);
+        Constants.SHOOTER_VELOCITY_3 = 2400;
+        Constants.BACKSPIN_GEAR_RATIO = 1;
+        shooter.update();
+        assertCommands(2400, 5760, 120);
+        shooter.turnOff();
+        assertCommands(0, 0, 90);
     }
 
-    @Test public void waitMarkerDoesNotApplyItsShooterTransitionEarly() throws Exception {
-        List<ReplayOp.RobotFrame> frames = load(
-                row(0, false, false, true, 1400, 900),
-                row(1, true, false, false, 0, 0));
+    @Test public void detectionAndTimeoutKeepShooterEnabledWhileLiveTargetsChangeDuringWait() throws Exception {
+        for (boolean detected : new boolean[]{true, false}) {
+            List<ReplayOp.RobotFrame> frames = load(row(0, false, 1000, 2300),
+                    row(1, true, 1800, 3900), row(2, false, 0, 0));
+            ReplayTimeline timeline = new ReplayTimeline(frames);
+            shooter.observeDistance(100);
+            // Simulate a slow loop that passes both the marker and the recording's end.
+            while (timeline.advance(10)) {
+                ReplayOp.applyShooterFrame(shooter, frames.get(timeline.frameIndex()), timeline.isWaiting());
+            }
+            assertTrue(timeline.isWaiting());
+            assertEquals(1, timeline.frameIndex());
+            assertCommands(1000, 4800, 30);
+            shooter.observeDistance(200);
+            shooter.update();
+            assertCommands(1500, 7200, 60);
+            assertFalse(timeline.finishWait(10.5, false));
+            double resumeTime = detected ? 11 : 13;
+            assertTrue(timeline.finishWait(resumeTime, detected));
+            ReplayOp.applyShooterFrame(shooter, frames.get(1), false);
+            assertCommands(1500, 7200, 60);
+            assertFalse(timeline.advance(resumeTime));
+            assertTrue(timeline.advance(resumeTime + 1));
+            ReplayOp.applyShooterFrame(shooter, frames.get(2), false);
+            assertCommands(0, 0, 90);
+        }
+    }
+
+    @Test public void firstWaitMarkerKeepsBothMotorsOffAndHoodNeutralUntilResume() throws Exception {
+        List<ReplayOp.RobotFrame> frames = load(row(0, true, 1700, 3800), row(1, false, 0, 0));
+        ReplayTimeline timeline = new ReplayTimeline(frames);
+        shooter.observeDistance(300);
+        assertTrue(timeline.advance(0));
+        ReplayOp.applyShooterFrame(shooter, frames.get(0), timeline.isWaiting());
+        shooter.update();
+        assertCommands(0, 0, 90);
+        assertTrue(timeline.finishWait(1, true));
         ReplayOp.applyShooterFrame(shooter, frames.get(0), false);
-        ReplayOp.applyShooterFrame(shooter, frames.get(1), true);
-        assertEquals(1400, shooterCommand, 0);
+        assertCommands(2200, 10560, 120);
+    }
+
+    @Test public void recordedStopAtWaitMarkerAppliesOnlyAfterDetectionOrTimeout() throws Exception {
+        for (boolean detected : new boolean[]{true, false}) {
+            List<ReplayOp.RobotFrame> frames = load(row(0, false, 1700, 3800), row(1, true, 0, 0));
+            ReplayTimeline timeline = new ReplayTimeline(frames);
+            shooter.observeDistance(100);
+            while (timeline.advance(10)) {
+                ReplayOp.applyShooterFrame(shooter, frames.get(timeline.frameIndex()), timeline.isWaiting());
+            }
+            assertTrue(timeline.isWaiting());
+            assertCommands(1000, 4800, 30);
+            shooter.observeDistance(150);
+            shooter.update();
+            assertCommands(1250, 6000, 45);
+            assertTrue(timeline.finishWait(detected ? 11 : 13, detected));
+            ReplayOp.applyShooterFrame(shooter, frames.get(1), false);
+            assertCommands(0, 0, 90);
+            shooter.observeDistance(300);
+            shooter.update();
+            assertCommands(0, 0, 90);
+        }
+    }
+
+    @Test public void recordedStartAndStopUseStateWithoutRequiringRecordedButtonEdges() throws Exception {
+        List<ReplayOp.RobotFrame> frames = load(row(0, false, 0, 0),
+                row(1, false, 1700, 3800), row(2, false, 0, 0));
+        shooter.observeDistance(100);
+        ReplayOp.applyShooterFrame(shooter, frames.get(0), false);
+        assertCommands(0, 0, 90);
+        assertFalse(frames.get(1).aPressed);
         ReplayOp.applyShooterFrame(shooter, frames.get(1), false);
-        assertEquals(0, shooterCommand, 0);
-        assertEquals(0, backspinCommand, 0);
+        assertCommands(1000, 4800, 30);
+        assertFalse(frames.get(2).bPressed);
+        ReplayOp.applyShooterFrame(shooter, frames.get(2), false);
+        assertCommands(0, 0, 90);
+    }
+
+    @Test public void invalidLivePositionDuringWaitStopsOutputsAndRecoversWithinRecordedOnInterval() throws Exception {
+        List<ReplayOp.RobotFrame> frames = load(row(0, false, 1700, 3800), row(1, true, 0, 0));
+        ReplayTimeline timeline = new ReplayTimeline(frames);
+        shooter.observeDistance(100);
+        while (timeline.advance(10)) {
+            ReplayOp.applyShooterFrame(shooter, frames.get(timeline.frameIndex()), timeline.isWaiting());
+        }
+        shooter.observeDistance(Double.NaN);
+        shooter.update();
+        assertCommands(0, 0, 90);
+        shooter.observeDistance(200);
+        shooter.update();
+        assertCommands(1500, 7200, 60);
+        assertTrue(timeline.finishWait(11, true));
+        ReplayOp.applyShooterFrame(shooter, frames.get(1), false);
+        assertCommands(0, 0, 90);
     }
 }

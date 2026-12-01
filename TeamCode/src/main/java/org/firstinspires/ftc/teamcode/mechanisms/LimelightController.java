@@ -12,17 +12,14 @@ import dev.nextftc.robot.Mechanism;
 
 public final class LimelightController implements Mechanism {
     private static final long APRIL_TAG_MAX_AGE_MS = 100;
-    private static final long PIPELINE_RETRY_NANOS = 100_000_000L;
     private static Limelight3A limelight;
     private static double lastAimTxDeg = Double.NaN;
     private static long lastTargetSeenNanos;
-    private static long lastPipelineCommandNanos;
     private static int pipelineNumber = -1;
 
     public void initialize(HardwareMap hardwareMap, int initialPipeline) {
         limelight = hardwareMap.get(Limelight3A.class, "limelight");
         pipelineNumber = -1;
-        lastPipelineCommandNanos = 0;
         selectPipeline(initialPipeline);
     }
 
@@ -35,20 +32,12 @@ public final class LimelightController implements Mechanism {
     }
 
     public void selectPipeline(int pipeline) {
-        boolean changed = pipeline != pipelineNumber;
-        if (changed) {
-            pipelineNumber = pipeline;
-            lastAimTxDeg = Double.NaN;
+        if (pipeline == pipelineNumber) {
+            return;
         }
-
-        if (limelight == null) return;
-        LLResult result = limelight.getLatestResult();
-        boolean confirmed = result != null && result.getPipelineIndex() == pipelineNumber;
-        long now = System.nanoTime();
-        if (changed || (!confirmed && now - lastPipelineCommandNanos >= PIPELINE_RETRY_NANOS)) {
-            limelight.pipelineSwitch(pipelineNumber);
-            lastPipelineCommandNanos = now;
-        }
+        pipelineNumber = pipeline;
+        lastAimTxDeg = Double.NaN;
+        limelight.pipelineSwitch(pipelineNumber);
     }
 
     public void stop() {
@@ -153,10 +142,8 @@ public final class LimelightController implements Mechanism {
     }
 
     public void telemetry(Telemetry telemetry) {
-        telemetry.addData("Limelight requested pipeline", pipelineNumber);
+        telemetry.addData("Limelight pipeline", pipelineNumber);
         LLResult result = limelight.getLatestResult();
-        telemetry.addData("Limelight reported pipeline",
-                result == null ? "NO RESULT" : result.getPipelineIndex());
         boolean valid = result != null && result.isValid();
         telemetry.addData("Vision target valid", valid);
         if (!valid) {

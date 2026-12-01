@@ -95,7 +95,6 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     @Override protected void onRobotUpdated() {
         boolean waitPressed = controls.rightStickButton.justPressed();
         boolean importantEvent = controls.triangle.justPressed()
-                || controls.square.justPressed()
                 || controls.leftStickButton.justPressed()
                 || waitPressed
                 || robot.drive.isAiming() != lastAiming

@@ -3,75 +3,72 @@ package org.firstinspires.ftc.teamcode.mechanisms;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 
 import dev.nextftc.robot.Mechanism;
 
-/** Two independently calibrated fixed-angle flywheels using hub velocity control. */
+/** The hub closes the velocity PIDF loop independently of the OpMode loop. */
 public class ShooterController implements Mechanism {
     private DcMotorEx shooterMotor;
     private DcMotorEx backspinMotor;
+    private Servo hoodServo;
+    private double hoodTargetAngleDeg = Double.NaN;
     private double targetVelocity;
     private double backspinTargetVelocity;
-    private double manualShooterVelocity;
-    private double manualBackspinVelocity;
+    private boolean replayEnabled;
     private double distanceCm = Double.NaN;
-    private boolean enabled;
-    private boolean automatic;
-    private boolean replay;
     private String status = "OFF";
 
     public void initialize(HardwareMap hardwareMap) {
         distanceCm = Double.NaN;
-        enabled = false;
-        automatic = false;
-        replay = false;
         shooterMotor = hardwareMap.get(DcMotorEx.class, "shooter");
+        turnOff();
         backspinMotor = hardwareMap.get(DcMotorEx.class, "backspin");
-        stopMotors();
-
+        turnOff();
+        hoodServo = hardwareMap.get(Servo.class, "hood");
+        hoodServo.setDirection(Constants.SHOOTER_HOOD_REVERSED
+                ? Servo.Direction.REVERSE : Servo.Direction.FORWARD);
+        if (!isHoodAngleValid(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG)) {
+            throw new IllegalArgumentException("Hood angle range and neutral angle must be finite and valid");
+        }
+        turnOff();
         backspinMotor.setDirection(Constants.BACKSPIN_REVERSED
                 ? DcMotor.Direction.REVERSE : DcMotor.Direction.FORWARD);
         backspinMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         backspinMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         shooterMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        configurePidf(shooterMotor, Constants.SHOOTER_CUSTOM_PIDF_ENABLED,
-                Constants.SHOOTER_KP, Constants.SHOOTER_KI,
-                Constants.SHOOTER_KD, Constants.SHOOTER_KF, "Shooter");
-        configurePidf(backspinMotor, Constants.BACKSPIN_CUSTOM_PIDF_ENABLED,
-                Constants.BACKSPIN_KP, Constants.BACKSPIN_KI,
-                Constants.BACKSPIN_KD, Constants.BACKSPIN_KF, "Backspin");
-
-        manualShooterVelocity = clampManual(Constants.MANUAL_SHOOTER_VELOCITY,
-                Constants.SHOOTER_MAX_VELOCITY);
-        manualBackspinVelocity = clampManual(Constants.MANUAL_BACKSPIN_VELOCITY,
-                Constants.BACKSPIN_MAX_VELOCITY);
-        status = "OFF";
-    }
-
-    private static void configurePidf(DcMotorEx motor, boolean enabled,
-                                      double p, double i, double d, double f, String name) {
-        if (!enabled) return;
-        double[] gains = {p, i, d, f};
-        for (double gain : gains) {
-            if (!Double.isFinite(gain) || gain < 0) {
-                throw new IllegalArgumentException(name + " PIDF gains must be finite and nonnegative");
+        if (Constants.SHOOTER_CUSTOM_PIDF_ENABLED) {
+            double[] gains = {Constants.SHOOTER_KP, Constants.SHOOTER_KI,
+                    Constants.SHOOTER_KD, Constants.SHOOTER_KF};
+            for (double gain : gains) {
+                if (!Double.isFinite(gain) || gain < 0) {
+                    throw new IllegalArgumentException("Shooter PIDF gains must be finite and nonnegative");
+                }
             }
+            shooterMotor.setVelocityPIDFCoefficients(gains[0], gains[1], gains[2], gains[3]);
         }
-        motor.setVelocityPIDFCoefficients(p, i, d, f);
+        if (Constants.BACKSPIN_CUSTOM_PIDF_ENABLED) {
+            double[] gains = {Constants.BACKSPIN_KP, Constants.BACKSPIN_KI,
+                    Constants.BACKSPIN_KD, Constants.BACKSPIN_KF};
+            for (double gain : gains) {
+                if (!Double.isFinite(gain) || gain < 0) {
+                    throw new IllegalArgumentException("Backspin PIDF gains must be finite and nonnegative");
+                }
+            }
+            backspinMotor.setVelocityPIDFCoefficients(gains[0], gains[1], gains[2], gains[3]);
+        }
     }
 
     public static boolean isCalibrationValid() {
         return isDistanceCalibrationValid()
-                && validTarget(Constants.SHOOTER_VELOCITY_1, Constants.SHOOTER_MAX_VELOCITY)
-                && validTarget(Constants.SHOOTER_VELOCITY_2, Constants.SHOOTER_MAX_VELOCITY)
-                && validTarget(Constants.SHOOTER_VELOCITY_3, Constants.SHOOTER_MAX_VELOCITY)
-                && validTarget(Constants.BACKSPIN_VELOCITY_1, Constants.BACKSPIN_MAX_VELOCITY)
-                && validTarget(Constants.BACKSPIN_VELOCITY_2, Constants.BACKSPIN_MAX_VELOCITY)
-                && validTarget(Constants.BACKSPIN_VELOCITY_3, Constants.BACKSPIN_MAX_VELOCITY);
+                && validVelocity(Constants.SHOOTER_VELOCITY_1)
+                && validVelocity(Constants.SHOOTER_VELOCITY_2)
+                && validVelocity(Constants.SHOOTER_VELOCITY_3)
+                && isHoodCalibrationValid();
     }
 
     private static boolean isDistanceCalibrationValid() {
@@ -83,21 +80,50 @@ public class ShooterController implements Mechanism {
                 && Constants.SHOOTER_DISTANCE_2_CM < Constants.SHOOTER_DISTANCE_3_CM;
     }
 
-    private static boolean validTarget(double velocity, double maximum) {
-        return Double.isFinite(velocity) && velocity > 0
-                && Double.isFinite(maximum) && maximum > 0 && velocity <= maximum;
+    public static boolean isHoodAngleValid(double angleDeg) {
+        double min = Constants.SHOOTER_HOOD_MIN_ANGLE_DEG;
+        double max = Constants.SHOOTER_HOOD_MAX_ANGLE_DEG;
+        return Double.isFinite(min) && Double.isFinite(max) && max > min
+                && Double.isFinite(max - min)
+                && Double.isFinite(angleDeg) && angleDeg >= min && angleDeg <= max;
     }
 
-    public static double shooterVelocityForDistance(double distanceCm) {
-        if (!isCalibrationValid() || !validDistance(distanceCm)) return 0;
+    public static boolean isHoodCalibrationValid() {
+        return isHoodAngleValid(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG)
+                && isHoodAngleValid(Constants.SHOOTER_HOOD_ANGLE_1_DEG)
+                && isHoodAngleValid(Constants.SHOOTER_HOOD_ANGLE_2_DEG)
+                && isHoodAngleValid(Constants.SHOOTER_HOOD_ANGLE_3_DEG);
+    }
+
+    /** Shared conversion for normal operation and the manual servo debug menu. */
+    public static double hoodPositionForAngle(double angleDeg) {
+        if (!isHoodAngleValid(angleDeg)) {
+            throw new IllegalArgumentException("Hood angle must be within a valid configured range");
+        }
+        return (angleDeg - Constants.SHOOTER_HOOD_MIN_ANGLE_DEG)
+                / (Constants.SHOOTER_HOOD_MAX_ANGLE_DEG - Constants.SHOOTER_HOOD_MIN_ANGLE_DEG);
+    }
+
+    private static boolean validVelocity(double velocity) {
+        return Double.isFinite(velocity) && velocity > 0;
+    }
+
+    public static double velocityForDistance(double distanceCm) {
+        if (!isCalibrationValid() || !Double.isFinite(distanceCm) || distanceCm < 0) {
+            return 0;
+        }
         return interpolateForDistance(distanceCm, Constants.SHOOTER_VELOCITY_1,
                 Constants.SHOOTER_VELOCITY_2, Constants.SHOOTER_VELOCITY_3);
     }
 
-    public static double backspinVelocityForDistance(double distanceCm) {
-        if (!isCalibrationValid() || !validDistance(distanceCm)) return 0;
-        return interpolateForDistance(distanceCm, Constants.BACKSPIN_VELOCITY_1,
-                Constants.BACKSPIN_VELOCITY_2, Constants.BACKSPIN_VELOCITY_3);
+    /** Pivot angle, interpolated independently of motor velocities (also used in replay). */
+    public static double hoodAngleForDistance(double distanceCm) {
+        if (!isDistanceCalibrationValid() || !isHoodCalibrationValid()
+                || !Double.isFinite(distanceCm) || distanceCm < 0) {
+            return Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG;
+        }
+        return interpolateForDistance(distanceCm, Constants.SHOOTER_HOOD_ANGLE_1_DEG,
+                Constants.SHOOTER_HOOD_ANGLE_2_DEG, Constants.SHOOTER_HOOD_ANGLE_3_DEG);
     }
 
     private static double interpolateForDistance(double distanceCm, double first, double second,
@@ -112,138 +138,131 @@ public class ShooterController implements Mechanism {
         return startValue + (endValue - startValue) * ((distanceCm - start) / (end - start));
     }
 
-    private static boolean validDistance(double distanceCm) {
-        return Double.isFinite(distanceCm) && distanceCm >= 0;
-    }
-
-    public void handleButtons(boolean startPressed, boolean stopPressed, double distanceCm,
-                              boolean useAutoAim, boolean increasePressed, boolean decreasePressed) {
+    public void turnOn(double distanceCm) {
         this.distanceCm = distanceCm;
-        if (increasePressed != decreasePressed) {
-            adjustManualVelocities(increasePressed ? 1 : -1);
-        }
-        if (stopPressed) {
+        if (!Double.isFinite(distanceCm) || distanceCm < 0) {
             turnOff();
+            status = "Invalid robot position or aim target; press X after fixing";
+        } else if (!isCalibrationValid()) {
+            turnOff();
+            status = "Calibration required: set distance/velocity/hood points and hood range, then press X";
+        } else {
+            setTargetVelocity(velocityForDistance(distanceCm));
+        }
+    }
+
+    /** Set a shooter velocity and derive the backspin from the current transmission. */
+    public void setTargetVelocity(double velocity) {
+        replayEnabled = false;
+        if (!validVelocity(velocity)) {
+            turnOff();
+            if (velocity != 0) status = "Invalid shooter velocity";
             return;
         }
-        if (startPressed) enabled = true;
-        if (enabled) {
-            automatic = useAutoAim;
-            replay = false;
-            update();
-        }
-    }
-
-    public void adjustManualVelocities(int direction) {
-        if (direction == 0) return;
-        manualShooterVelocity = clampManual(manualShooterVelocity
-                + Math.copySign(Constants.MANUAL_SHOOTER_STEP, direction),
-                Constants.SHOOTER_MAX_VELOCITY);
-        manualBackspinVelocity = clampManual(manualBackspinVelocity
-                + Math.copySign(Constants.MANUAL_BACKSPIN_STEP, direction),
-                Constants.BACKSPIN_MAX_VELOCITY);
-        if (enabled && !automatic) update();
-    }
-
-    private static double clampManual(double value, double maximum) {
-        if (!Double.isFinite(value) || !Double.isFinite(maximum)
-                || !Double.isFinite(Constants.MANUAL_MIN_VELOCITY)
-                || maximum < Constants.MANUAL_MIN_VELOCITY) return 0;
-        return Math.max(Constants.MANUAL_MIN_VELOCITY, Math.min(maximum, value));
-    }
-
-    /** Replay uses live distance targets while auto-aiming and recorded targets otherwise. */
-    public void setReplayState(boolean enabled, boolean useAutoAim,
-                               double recordedShooterVelocity, double recordedBackspinVelocity) {
-        if (!enabled) {
-            turnOff();
-            return;
-        }
-        this.enabled = true;
-        automatic = useAutoAim;
-        replay = true;
-        if (!automatic) {
-            manualShooterVelocity = clampManual(recordedShooterVelocity,
-                    Constants.SHOOTER_MAX_VELOCITY);
-            manualBackspinVelocity = clampManual(recordedBackspinVelocity,
-                    Constants.BACKSPIN_MAX_VELOCITY);
-        }
+        targetVelocity = velocity;
+        status = "ON";
         update();
     }
 
-    public void update() {
+    /** Replay supplies only the on/off state; all targets follow the live distance. */
+    public void setReplayEnabled(boolean enabled) {
         if (!enabled) {
-            stopMotors();
+            turnOff();
             return;
         }
+        replayEnabled = true;
+        update();
+    }
 
-        if (automatic) {
-            if (Constants.AUTOAIM_SPEED_INTERPOLATION_ENABLED) {
-                if (!validDistance(distanceCm)) {
-                    stopMotors();
-                    status = "Invalid robot position or aim target";
-                    return;
-                }
-                if (!isCalibrationValid()) {
-                    stopMotors();
-                    status = "Invalid distance/shooter/backspin calibration";
-                    return;
-                }
-                targetVelocity = shooterVelocityForDistance(distanceCm);
-                backspinTargetVelocity = backspinVelocityForDistance(distanceCm);
-            } else {
-                if (!validTarget(Constants.AUTOAIM_FIXED_SHOOTER_VELOCITY,
-                        Constants.SHOOTER_MAX_VELOCITY)
-                        || !validTarget(Constants.AUTOAIM_FIXED_BACKSPIN_VELOCITY,
-                        Constants.BACKSPIN_MAX_VELOCITY)) {
-                    stopMotors();
-                    status = "Invalid fixed autoaim shooter/backspin targets";
-                    return;
-                }
-                targetVelocity = Constants.AUTOAIM_FIXED_SHOOTER_VELOCITY;
-                backspinTargetVelocity = Constants.AUTOAIM_FIXED_BACKSPIN_VELOCITY;
-            }
-            status = replay ? "ON (REPLAY AUTO)" : "ON (AUTOAIM)";
-        } else {
-            if (!validTarget(manualShooterVelocity, Constants.SHOOTER_MAX_VELOCITY)
-                    || !validTarget(manualBackspinVelocity, Constants.BACKSPIN_MAX_VELOCITY)) {
-                stopMotors();
-                status = "Invalid manual shooter/backspin targets";
+    public void handleButtons(boolean startPressed, boolean stopPressed, double distanceCm) {
+        this.distanceCm = distanceCm;
+        if (stopPressed) turnOff();
+        else if (startPressed || isOn()) turnOn(distanceCm);
+    }
+
+    public void update() {
+        if (replayEnabled) {
+            if (!Double.isFinite(distanceCm) || distanceCm < 0) {
+                stopMotorsAndResetHood();
+                status = "Invalid replay robot position or aim target";
                 return;
             }
-            targetVelocity = manualShooterVelocity;
-            backspinTargetVelocity = manualBackspinVelocity;
-            status = replay ? "ON (REPLAY MANUAL)" : "ON (MANUAL)";
+            if (!isCalibrationValid()) {
+                stopMotorsAndResetHood();
+                status = "Invalid replay distance/velocity/hood calibration";
+                return;
+            }
+            targetVelocity = velocityForDistance(distanceCm);
+            status = "ON (REPLAY LIVE)";
         }
-
+        if (!isOn()) {
+            setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
+            return;
+        }
+        if (!isHoodCalibrationValid()) {
+            stopMotorsAndResetHood();
+            status = "Invalid hood angles or range; press X after fixing";
+            return;
+        }
+        double velocity = backspinVelocityFor(targetVelocity);
+        if (!validVelocity(velocity)) {
+            stopMotorsAndResetHood();
+            status = "Invalid shooter/backspin diameters, gear ratios or velocity"
+                    + (replayEnabled ? "" : "; press X after fixing");
+            return;
+        }
+        backspinTargetVelocity = velocity;
+        setHoodAngle(hoodAngleForDistance(distanceCm));
         if (shooterMotor != null) shooterMotor.setVelocity(targetVelocity);
         if (backspinMotor != null) backspinMotor.setVelocity(backspinTargetVelocity);
     }
 
+    /** Same motor/encoder type: match wheel surface speeds using motor ticks/s. */
+    public static double backspinVelocityFor(double shooterVelocity) {
+        if (!validVelocity(shooterVelocity)
+                || !validVelocity(Constants.SHOOTER_WHEEL_DIAMETER_CM)
+                || !validVelocity(Constants.BACKSPIN_WHEEL_DIAMETER_CM)
+                || !validVelocity(Constants.SHOOTER_GEAR_RATIO)
+                || !validVelocity(Constants.BACKSPIN_GEAR_RATIO)) return 0;
+        double velocity = shooterVelocity
+                * (Constants.SHOOTER_WHEEL_DIAMETER_CM / Constants.BACKSPIN_WHEEL_DIAMETER_CM)
+                * (Constants.BACKSPIN_GEAR_RATIO / Constants.SHOOTER_GEAR_RATIO);
+        return validVelocity(velocity) ? velocity : 0;
+    }
+
     public void turnOff() {
-        enabled = false;
-        replay = false;
-        stopMotors();
+        replayEnabled = false;
+        stopMotorsAndResetHood();
         status = "OFF";
     }
 
-    private void stopMotors() {
+    private void stopMotorsAndResetHood() {
+        // Keep the replay request so valid live inputs can resume within the recorded ON interval.
         targetVelocity = 0;
         backspinTargetVelocity = 0;
         if (shooterMotor != null) shooterMotor.setPower(0);
         if (backspinMotor != null) backspinMotor.setPower(0);
+        setHoodAngle(Constants.SHOOTER_HOOD_NEUTRAL_ANGLE_DEG);
     }
 
-    public boolean isOn() { return enabled; }
-    public boolean isAutomatic() { return automatic; }
+    private void setHoodAngle(double angleDeg) {
+        // Never send an invalid command; retain the last valid position if neutral/range is invalid.
+        if (!isHoodAngleValid(angleDeg)) return;
+        hoodTargetAngleDeg = angleDeg;
+        if (hoodServo != null) {
+            hoodServo.setPosition(hoodPositionForAngle(angleDeg));
+        }
+    }
+
+    public boolean isOn() { return targetVelocity > 0; }
     public double getTargetVelocity() { return targetVelocity; }
     public double getMeasuredVelocity() { return shooterMotor == null ? 0 : shooterMotor.getVelocity(); }
     public double getPower() { return shooterMotor == null ? 0 : shooterMotor.getPower(); }
     public double getBackspinTargetVelocity() { return backspinTargetVelocity; }
     public double getBackspinMeasuredVelocity() { return backspinMotor == null ? 0 : backspinMotor.getVelocity(); }
     public double getBackspinPower() { return backspinMotor == null ? 0 : backspinMotor.getPower(); }
-    public double getManualShooterVelocity() { return manualShooterVelocity; }
-    public double getManualBackspinVelocity() { return manualBackspinVelocity; }
+    public double getHoodTargetAngleDeg() { return hoodTargetAngleDeg; }
+    // The next update uses this distance for replay velocities and the hood angle.
     public void observeDistance(double distanceCm) { this.distanceCm = distanceCm; }
     public double getDistanceCm() { return distanceCm; }
     public String getStatus() { return status; }
@@ -251,16 +270,10 @@ public class ShooterController implements Mechanism {
     public void telemetry(Telemetry telemetry) {
         telemetry.addLine("--- SHOOTER ---");
         telemetry.addData("Shooter status", status);
-        telemetry.addData("Mode", automatic
-                ? (Constants.AUTOAIM_SPEED_INTERPOLATION_ENABLED
-                ? "AUTOAIM (DISTANCE SPEED)" : "AUTOAIM (FIXED SPEED)")
-                : "MANUAL");
-        if (Constants.AUTOAIM_SPEED_INTERPOLATION_ENABLED && !isCalibrationValid()) {
-            telemetry.addLine("Autoaim speed calibration invalid");
-        }
-        telemetry.addData("Aim distance", "%.1f cm", distanceCm);
-        telemetry.addData("Manual shooter / backspin", "%.0f / %.0f ticks/s",
-                manualShooterVelocity, manualBackspinVelocity);
+        if (!isCalibrationValid()) telemetry.addLine("Shooter distance/velocity/hood calibration required");
+        telemetry.addData("Hood target angle", "%.1f deg", hoodTargetAngleDeg);
+        telemetry.addData("Hood calibration", isHoodCalibrationValid() ? "VALID" : "INVALID");
+        telemetry.addData("Shooter distance", "%.1f cm", distanceCm);
         telemetry.addData("Shooter target / measured", "%.1f / %.1f ticks/s",
                 targetVelocity, getMeasuredVelocity());
         telemetry.addData("Shooter velocity error", "%.1f ticks/s", targetVelocity - getMeasuredVelocity());

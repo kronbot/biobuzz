@@ -1,30 +1,33 @@
 ## Record & replay — Biobuzz
 
-### Debug motoare din controller
+### Debug motoare și hood din controller
 
 OpMode-ul `Debug - Motors`, din grupul `KronBot`, afișează un meniu pe telefonul
 Driver Station. Se poate configura și la INIT; motoarele rulează numai după PLAY.
 
 | Comandă pe gamepad 1 | Acțiune |
 | --- | --- |
-| ↑ / ↓ | Selectează rândul: grup, putere sau unul dintre motoarele grupului. |
-| ← / → pe rândul Grup | Alege unul dintre cele opt grupuri, circular. |
+| ↑ / ↓ | Selectează rândul: grup, putere/unghi sau unul dintre motoarele grupului. |
+| ← / → pe rândul Grup | Alege unul dintre cele nouă grupuri, circular. |
 | ← / → pe rândul Putere | Scade/crește puterea cu 5%, între 0% și 100%; inițial 10%. |
+| ← / → pe rândul Unghi hood | Scade/crește unghiul cu 1°, inclusiv în timpul rulării cu X/A ținut apăsat. |
 | ← pe rândul unui motor | Alege `REVERSE` numai pentru acel motor. |
 | → pe rândul unui motor | Alege `FORWARD` numai pentru acel motor. |
-| X pe PlayStation / A pe Xbox, ținut apăsat | Rulează grupul selectat. Eliberarea oprește motoarele. |
+| X pe PlayStation / A pe Xbox, ținut apăsat | Rulează grupul selectat. Eliberarea oprește motoarele și readuce hood-ul la neutru. |
 | O pe PlayStation / B pe Xbox | Oprește rularea. |
 
 Grupurile sunt, în ordine: drivetrain; intake + transfer; transfer; intake;
 shooter; backspin; transfer + shooter + backspin;
-transfer + shooter + backspin + intake. Sensul fiecărui motor se
+transfer + shooter + backspin + hood + intake; hood. Sensul fiecărui motor se
 păstrează când schimbi grupul în aceeași sesiune. Setările sunt temporare:
 nu modifică `Constants` sau configurația permanentă a robotului. La STOP se
 restabilesc direcțiile motoarelor de la intrarea în OpMode.
 
 Navigarea între rânduri, schimbarea grupului, puterii sau sensurilor opresc
 rularea. Eliberează X/A după aceste schimbări, apoi ține-l apăsat din nou
-pentru a porni. Dacă un motor din grup lipsește din
+pentru a porni. Reglarea stânga/dreapta pe rândul `Unghi hood` se aplică live,
+fără oprirea motoarelor sau revenirea la neutru cât timp X/A este ținut apăsat.
+Dacă un motor din grup lipsește din
 configurația FTC, întregul grup rămâne oprit, iar meniul indică motorul lipsă.
 Celelalte grupuri pot fi testate.
 
@@ -34,8 +37,51 @@ feedback: putere comandată, ticks/s și poziție în ticks. Astfel poți verifi
 dacă backspin-ul se rotește la putere directă. Puterea afișată este o comandă,
 nu o măsurare electrică a alimentării motorului. La testarea drivetrain-ului,
 toate cele patru motoare primesc aceeași putere, cu sensurile alese individual.
-Grupul combinat permite testarea transferului, shooter-ului, backspin-ului și
-intake-ului împreună. Hood-ul este fix; nu există servo, configurare sau grup de debug.
+
+Grupul `Hood` controlează separat servo-ul pozițional numit `hood`; toate
+motoarele rămân oprite. Unghiul selectat pornește de la
+`SHOOTER_HOOD_NEUTRAL_ANGLE_DEG`. Pe rândul `Unghi hood`, fiecare apăsare
+stânga/dreapta îl schimbă cu 1°; ținerea săgeții apăsate nu repetă modificarea.
+Unghiul selectat se aplică după PLAY, numai cât ții apăsat X/A; modificările
+stânga/dreapta pe rândul său sunt aplicate imediat, fără eliberarea X/A.
+În INIT, la eliberarea X/A, O/B, navigarea între rânduri, schimbarea grupului
+și STOP se comandă neutrul. Reglarea unghiului nu repornește mecanismul
+după o oprire: după O/B sau navigare trebuie eliberat și apăsat din nou X/A.
+
+Conversia în poziție FTC folosește aceleași `SHOOTER_HOOD_MIN_ANGLE_DEG` și
+`SHOOTER_HOOD_MAX_ANGLE_DEG` ca shooter-ul. Sensul este preluat din
+`SHOOTER_HOOD_REVERSED` la INIT. Telemetria arată unghiul selectat, unghiul
+comandat, poziția FTC 0–1, intervalul și neutrul; acestea sunt comenzi, nu
+măsurători ale unghiului fizic. Debug-ul nu salvează automat unghiul în
+punctele de calibrare; copiază valorile alese în constantele shooter-ului.
+
+Nu sunt necesare calibrarea distanțelor/vitezelor shooter-ului sau prezența
+motoarelor pentru a testa hood-ul. Dacă servo-ul lipsește ori intervalul,
+neutrul sau unghiul selectat sunt invalide, grupul `Hood` este blocat și
+celelalte grupuri rămân utilizabile. Dacă intervalul/neutrul devine invalid,
+servo-ul păstrează ultima comandă validă în loc să primească o comandă invalidă.
+
+Grupul `Transfer + shooter + backspin + hood + intake` permite testarea aruncării cu
+cele cinci mecanisme comandate împreună. Meniul are șapte rânduri, în ordine:
+`Grup`, `Putere`, `Unghi hood`, sens transfer, sens shooter, sens backspin, sens intake.
+Puterea se reglează în pași de 5% și este comună celor patru motoare; unghiul
+hood-ului se reglează separat în pași de 1°. Sensul fiecărui motor poate fi
+ales independent. X/A ținut apăsat pornește cele patru motoare și aplică
+unghiul selectat. Celelalte motoare, inclusiv drivetrain-ul,
+rămân oprite.
+
+Cu rândul `Unghi hood` selectat, poți modifica unghiul în timp ce ții X/A
+apăsat: transferul, shooter-ul, backspin-ul și intake-ul continuă să ruleze la puterea
+selectată. Unghiul rămâne limitat la intervalul configurat.
+
+Eliberarea X/A, O/B, navigarea între rânduri, schimbarea grupului, puterii sau
+sensurilor și STOP opresc toate cele patru motoare și comandă neutrul hood-ului.
+După navigare sau schimbarea puterii/sensurilor, eliberează și apasă din nou
+X/A. Dacă lipsește oricare dintre cele
+cinci mecanisme ori unghiul/neutrul/intervalul hood-ului este invalid,
+întregul grup rămâne oprit. Testul folosește putere directă, fără PID de
+viteză sau calculul automat al vitezei backspin-ului din transmisie; valorile
+de putere nu sunt vitezele în ticks/s folosite în TeleOp normal.
 
 ### Structura record-replay
 
@@ -131,12 +177,9 @@ pornește un replay invalid. Eroarea completă este scrisă și în log cu tag-u
 `ended prematurely ... not monitoring for the start condition`.
 
 Recorderul folosește exact comenzile TeleOp-ului corespunzător:
-Triangle pornește/oprește autoaim-ul ca toggle, iar Square schimbă referința de
-condus. R2 ține intake-ul înainte, iar R1
-îl ține invers. L2 ține transferul înainte, iar L1 îl ține invers. Cele două
-motoare pot funcționa separat sau simultan; eliberarea controlului fiecărui motor
-îl oprește. Dacă triggerul și bumperul aceluiași motor sunt ținute simultan,
-direcția înainte are prioritate. Transferul răspunde numai când este montat și activat.
+Triangle schimbă referința de condus, L2 peste 50% ține autoaim-ul activ,
+R1/L1 țin intake-ul înainte/invers, iar eliberarea bumperelor îl oprește.
+Transferul urmează bumperele numai când este montat și activat.
 L3 resetează poziția; evenimentul este înregistrat și reprodus.
 
 ### R3: așteptare AprilTag în redarea cronologică
@@ -154,39 +197,40 @@ după maximum **3 secunde**, chiar dacă tag-ul/camera nu este disponibil.
 Nu există alegere, sărire sau repetare adaptivă a segmentelor.
 
 Shooter-ul și backspin-ul păstrează starea pornit/oprit de dinaintea marcajului
-pe durata pauzei. În modul autoaim, turațiile ambelor motoare continuă să fie
-recalculate din distanța curentă și calibrarea actuală.
+pe durata pauzei. Când sunt pornite, turațiile ambelor motoare și unghiul
+hood-ului continuă să fie recalculate din distanța curentă și calibrarea actuală.
 Comenzile din cadrul marcat se aplică după reluare; un marcaj în primul cadru
 nu pornește motoarele înainte de încheierea așteptării. Marcajele nu sunt
 sărite nici dacă o iterație lentă depășește momentul lor sau finalul înregistrării.
 
-### Shooter și backspin cu hood fix
+### Shooter, backspin și hood
 
-Recorderul salvează starea pornit/oprit, modul autoaim și turațiile țintă ale
-ambelor motoare în ticks/s. În replay, cadrele autoaim recalculează ambele viteze
-din distanța live; cadrele manuale reproduc cele două viteze înregistrate.
+Recorderul salvează starea pornit/oprit și turațiile țintă ale ambelor motoare,
+în ticks/s. În replay se folosește **numai `ShooterEnabled` pentru pornire și
+oprire**. Turațiile din CSV sunt păstrate ca date de diagnostic și pentru
+compatibilitatea formatului; nu comandă motoarele și nu se interpolează.
 Schimbările pornit/oprit se aplică la cadrele lor, fără anticipare între cadre;
 la un marcaj AprilTag, comanda cadrului marcat se aplică numai după așteptare.
 
-Cât timp autoaim-ul este activ și shooter-ul este pornit, fiecare actualizare recalculează:
+Cât timp starea înregistrată este pornit, fiecare actualizare recalculează:
 
-- turația shooter-ului din `SHOOTER_DISTANCE_*_CM` / `SHOOTER_VELOCITY_*`;
-- turația backspin-ului, independent, din aceleași distanțe și `BACKSPIN_VELOCITY_*`.
+- turația shooter-ului din distanța curentă și punctele `SHOOTER_DISTANCE_*_CM` /
+  `SHOOTER_VELOCITY_*`;
+- turația backspin-ului din turația calculată a shooter-ului, diametrele roților
+  și rapoartele actuale ale transmisiei;
+- unghiul hood-ului din aceeași distanță și calibrarea actuală `SHOOTER_HOOD_*`.
 
 Distanța provine din poziția estimată a robotului și coordonatele țintei
-selectate pentru alianță și Y. Pipeline-ul Limelight se schimbă împreună cu
-ținta. Când camera oferă un `tx` valid și proaspăt, PID-ul aliniază robotul după
-Limelight; la pierderea țintei revine la heading-ul calculat din odometrie.
+selectate pentru alianță și Y, ca în TeleOp. Calculul funcționează și când
+rotația prin autoaim nu este activă. `Shooter status: ON (REPLAY LIVE)` indică
+acest mod de lucru.
 
-În modul manual, X pornește ambele motoare, O le oprește, iar D-pad sus/jos
-crește/scade împreună țintele manuale folosind pașii separați din Constants.
-Triangle comută autoaim-ul; schimbarea modului în timp ce motoarele rulează se
-aplică imediat.
-
-Cu distanță sau calibrare invalidă, ambele motoare sunt oprite. Dacă datele redevin valide cât timp starea
+Cu distanță, calibrare sau transmisie invalidă, ambele motoare sunt oprite și
+hood-ul revine la neutrul valid. Dacă datele redevin valide cât timp starea
 înregistrată este încă pornit, calculul live se reia automat, inclusiv în timpul
 pauzelor AprilTag. Un cadru cu oprire sau STOP anulează această stare: schimbarea
-distanței nu mai repornește motoarele. Oprirea shooter-ului oprește ambele motoare.
+distanței nu mai repornește motoarele. Oprirea shooter-ului oprește ambele
+motoare și aduce hood-ul la neutru.
 
 Înregistrările existente cu `ShooterEnabled` rămân utilizabile; modificarea
 calibrării turațiilor sau a transmisiei afectează acum și replay-ul lor, fără
@@ -217,8 +261,8 @@ Compatibilitatea înregistrărilor:
 
 - 29 de coloane, cu `WaitForAprilTag`, shooter și backspin: formatul scris acum.
 - 28 de coloane, cu `WaitForAprilTag,ShooterEnabled,ShooterTargetVelocity`:
-  formatul de dinainte de merge; pentru modul manual, backspin-ul folosește
-  valoarea manuală implicită actuală deoarece fișierul nu o conține.
+  formatul de dinainte de merge; se folosește starea pornit/oprit, iar ambele
+  turații și hood-ul se calculează live, ca pentru formatul de 29 de coloane.
 - 26 de coloane, cu `WaitForAprilTag`: marcajele sunt păstrate; shooter-ul și
   backspin-ul rămân oprite, deoarece fișierul nu conține comenzile lor.
 - 25 de coloane: compatibil, fără așteptări și fără comenzi shooter/backspin.
@@ -256,18 +300,19 @@ folosit cache MANUAL. Portul PsiKit rămâne 5801, separat de Limelight Proxy pe
 Testele verifică citirea fișierelor, compatibilitatea formatelor, ordinea cadrelor,
 înghețarea timpului la marcaje, reluarea după detectare/timeout și marcajele de la
 început/final sau depășite de o iterație lentă. Testele de integrare încarcă un
-CSV și verifică turațiile independente comandate către ambele motoare în modurile
-manual și autoaim, inclusiv în timpul pauzelor și la oprire. Testele Limelight verifică
+CSV și verifică turațiile comandate către ambele motoare și poziția servo-ului
+hood, folosirea exclusivă a stării pornit/oprit din înregistrare și ignorarea
+turațiilor salvate, inclusiv în timpul pauzelor și la oprire. Testele Limelight verifică
 prospețimea cadrelor și pipeline-ul.
 
 Pe robot, înregistrează un traseu nou cu pornirea/opririle shooter-ului,
-viteze manuale, autoaim și un marcaj R3. La replay,
+backspin activ, schimbări de distanță pentru hood și un marcaj R3. La replay,
 verifică oprirea drivetrain-ului/intake-ului/transferului la marcaj, păstrarea
-stării pornit/oprit anterioare și recalcularea live a turațiilor în autoaim,
+stării pornit/oprit anterioare și recalcularea live a turațiilor și hood-ului,
 apoi reluarea de la același moment după tag sau după 3 s
-fără tag. Verifică și STOP în timpul pauzei: ambele motoare trebuie oprite și
-poziția finală salvată. Precizia deplasării și aruncarea trebuie validate fizic;
-testele JVM nu măsoară robotul.
+fără tag. Verifică și STOP în timpul pauzei: ambele motoare trebuie oprite,
+hood-ul la neutru și poziția finală salvată. Precizia deplasării, calibrarea
+unghiurilor și aruncarea trebuie validate fizic; testele JVM nu măsoară robotul.
 
 ## TeamCode Module
 
