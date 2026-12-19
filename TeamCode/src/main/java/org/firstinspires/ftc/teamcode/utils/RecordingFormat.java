@@ -14,11 +14,11 @@ public final class RecordingFormat {
                     + "IntakePower,TransferPower,AimPipeline,PoseReset";
     public static final String WAIT_HEADER = LEGACY_HEADER + ",WaitForAprilTag";
     public static final String SHOOTER_HEADER = WAIT_HEADER + ",ShooterEnabled,ShooterTargetVelocity";
-    public static final String HEADER = SHOOTER_HEADER + ",BackspinTargetVelocity";
+    public static final String HEADER = SHOOTER_HEADER;
     public static final int LEGACY_COLUMN_COUNT = 25;
     public static final int WAIT_COLUMN_COUNT = 26;
     public static final int SHOOTER_COLUMN_COUNT = 28;
-    public static final int COLUMN_COUNT = 29;
+    public static final int COLUMN_COUNT = 28;
     public static final int MODE_MANUAL = 0;
     public static final int MODE_FOLLOWING_PATH = 1;
     public static final int MODE_HOLDING_POSE = 2;
@@ -43,7 +43,7 @@ public final class RecordingFormat {
     }
 
     public static void validateRow(String[] values, int expectedColumns) {
-        if ((expectedColumns != COLUMN_COUNT && expectedColumns != SHOOTER_COLUMN_COUNT
+        if ((expectedColumns != COLUMN_COUNT
                 && expectedColumns != WAIT_COLUMN_COUNT
                 && expectedColumns != LEGACY_COLUMN_COUNT)
                 || values.length != expectedColumns) {
@@ -73,13 +73,6 @@ public final class RecordingFormat {
             if (("1".equals(values[26]) && velocity <= 0)
                     || ("0".equals(values[26]) && velocity != 0)) {
                 throw new NumberFormatException("Shooter velocity must be positive when enabled and zero when disabled");
-            }
-        }
-        if (expectedColumns == COLUMN_COUNT) {
-            double backspin = Double.parseDouble(values[28]);
-            if (("1".equals(values[26]) && backspin <= 0)
-                    || ("0".equals(values[26]) && backspin != 0)) {
-                throw new NumberFormatException("Backspin velocity must be positive when enabled and zero when disabled");
             }
         }
     }

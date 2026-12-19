@@ -185,118 +185,33 @@ condus, autoaim-ul în ambele jumătăți ale terenului și oprirea la STOP.
 - [Mecanismele NextFTC](https://nextftc.dev/robot/mechanisms/)
 
 
-## Shooter, backspin și autoaim în record-replay
+## Shooter și autoaim în record-replay
 
-`RecorderOp` folosește comenzile normale din TeleOp: X pornește shooter-ul,
-O îl oprește, iar L2 activează autoaim-ul. Înregistrarea începe la PLAY.
-Noul CSV are 28 de coloane: după `CheckpointId` apar `ShooterVelocity` și
-`BackspinVelocity`, ambele în ticks/s. Sunt salvate vitezele cerute motoarelor,
-nu puterea instantanee sau viteza măsurată. Hub-ul păstrează controlul de viteză
-cu encoder și își ajustează puterea pentru a atinge aceste valori.
+`ShooterController` controlează numai motorul `shooter`, cu encoder și PIDF de
+viteză în hub. X îl pornește, O îl oprește. Viteza în ticks/s se calculează din
+distanța curentă și cele trei perechi `SHOOTER_DISTANCE_*_CM` / `SHOOTER_VELOCITY_*`.
+Între puncte se interpolează liniar; în afara intervalului se păstrează valoarea
+celui mai apropiat capăt. Calibrarea sau distanța invalidă opresc motorul.
 
-Recorder-ul eșantionează în mod normal la 20 ms. O schimbare a vitezei cerute
-oricăruia dintre cele două motoare forțează salvarea unui cadru, inclusiv la
-pornire și oprire. În TeleOp, viteza shooter-ului continuă să urmărească distanța,
-iar backspin-ul este calculat din diametre și rapoartele transmisiei.
+`RecorderOp` scrie 28 de coloane, cu `WaitForAprilTag,ShooterEnabled,` și
+`ShooterTargetVelocity` la final. O schimbare a comenzii shooter-ului forțează
+salvarea unui cadru între eșantioanele periodice de 20 ms.
 
-În `ReplayOp`, fiecare cadru selectat aplică perechea de viteze prin
-`ShooterController.setReplayVelocities()`. Valorile rămân cele înregistrate și
-la următoarele actualizări ale robotului: nu sunt recalculate din distanța live
-sau din raportul transmisiei. Acest lucru păstrează și starea corectă când
-replay-ul sare peste un segment sau repetă un ciclu; nu depinde de reexecutarea
-unei apăsări X/O. Între cadre, perechea curentă este menținută până la momentul
-următorului cadru, fără interpolarea pornirii/opririi. Oprirea înseamnă perechea
-`0,0`. Valorile negative, nefinite sau o pereche cu un singur motor oprit sunt
-respinse. În pauza de verificare a stupului se opresc ambele motoare; segmentul
-următor aplică propriile viteze. STOP și tratarea erorilor folosesc oprirea comună
-a robotului, care oprește și shooter-ul și backspin-ul.
+Replay folosește `ShooterEnabled` pentru pornire/oprire și recalculează viteza din
+distanța live și calibrarea actuală. Viteza salvată în CSV rămâne pentru diagnostic.
+La marcajele AprilTag se păstrează starea shooter-ului de dinaintea marcajului;
+comanda cadrului marcat se aplică după detectare sau timeout. Un marcaj în primul
+cadru păstrează shooter-ul oprit până la reluare. În timpul pauzei, viteza continuă
+să urmărească distanța. Datele live invalide opresc motorul; revenirea la date
+valide îl repornește numai cât timp cererea înregistrată este activă. STOP și
+tratarea erorilor opresc shooter-ul prin oprirea comună a robotului.
 
-Când `AimingAtTarget` este activ în cadrul redat, rotația este calculată live de
-`DriveController.getAimTurn()`. Limelight furnizează eroarea țintei; logica
-existentă păstrează temporar ultima observație și apoi revine la odometrie dacă
-ținta nu mai este disponibilă. Coșul și pipeline-ul sunt alese după alianță și
-poziția actuală a robotului. Comanda de rotație înregistrată și corecția către
-orientarea înregistrată nu sunt adăugate peste autoaim. Astfel, chiar dacă
-robotul ajunge cu o orientare diferită față de înregistrare, urmărește ținta.
-Translația continuă să urmărească traseul înregistrat. Când autoaim-ul este
-oprit în înregistrare, replay-ul folosește din nou rotația înregistrată plus
+Când `AimingAtTarget` este activ, `DriveController.getAimTurn()` comandă rotația
+live, folosind Limelight și revenirea existentă la odometrie. Nu se adaugă rotația
+înregistrată sau corecția către orientarea înregistrată peste autoaim. Translația
+continuă să urmărească traseul. Fără autoaim se folosesc rotația înregistrată și
 corecția de orientare.
 
-Fișierele anterioare cu 25 sau 26 de coloane rămân citibile, inclusiv formatul
-intermediar `WaitForAprilTag`. Acestea nu conțin vitezele shooter-ului și
-backspin-ului, deci cele două motoare rămân oprite. Pentru o autonomie care
-aruncă, trebuie făcută o nouă înregistrare cu noua versiune a Recorder-ului.
-
-Verificarea pe robot trebuie să confirme că pornirea/oprirea și vitezele apar
-la momentele dorite și că autoaim-ul corectează o mică diferență de orientare
-față de înregistrare. Telemetria replay-ului arată vitezele cerute/măsurate și,
-în timpul autoaim-ului, sursa, eroarea și comanda de rotație.
-
-## Hood: pivotare și calibrare în grade
-
-`ShooterController` controlează și un servo pozițional numit exact `hood` în
-configurația FTC. La INIT îl comandă în poziția neutră. X pornește shooter-ul
-și aplică unghiul corespunzător distanței curente; cât timp shooter-ul rămâne
-pornit, unghiul urmărește distanța. O, STOP și oprirea în urma unei erori
-comandă revenirea la neutru. Cât timp shooter-ul este oprit, actualizările
-distanței nu deplasează hood-ul din neutru.
-
-Constantele sunt în `utils/Constants.java`, alături de vitezele shooter-ului:
-
-| Distanță | Viteză shooter, ticks/s | Unghi hood, grade |
-| --- | --- | --- |
-| `SHOOTER_DISTANCE_1_CM` | `SHOOTER_VELOCITY_1` | `SHOOTER_HOOD_ANGLE_1_DEG` |
-| `SHOOTER_DISTANCE_2_CM` | `SHOOTER_VELOCITY_2` | `SHOOTER_HOOD_ANGLE_2_DEG` |
-| `SHOOTER_DISTANCE_3_CM` | `SHOOTER_VELOCITY_3` | `SHOOTER_HOOD_ANGLE_3_DEG` |
-
-Viteza și unghiul folosesc aceeași interpolare liniară, separat pentru
-intervalele 1–2 și 2–3. De exemplu, dacă la 10 cm setezi 60° și la 20 cm
-setezi 80°, la 15 cm rezultă 70°. Sub prima distanță se păstrează prima
-valoare, iar peste ultima distanță se păstrează ultima valoare; nu se
-extrapolează dincolo de calibrare.
-
-Mecanismul pivotează în jurul punctului său fix. Pentru distanțe mai mari,
-calibrează punctele astfel încât hood-ul să fie înclinat mai în față, împreună
-cu vitezele mai mari ale shooter-ului. În funcție de montaj, această mișcare
-poate corespunde unor unghiuri numerice crescătoare sau descrescătoare;
-ambele sunt acceptate. `SHOOTER_HOOD_REVERSED` inversează sensul servo-ului
-și este citit la INIT, deci o modificare a sa necesită reinițializarea OpMode-ului.
-
-`SHOOTER_HOOD_NEUTRAL_ANGLE_DEG` stabilește unghiul când shooter-ul este oprit.
-Valorile `SHOOTER_HOOD_MIN_ANGLE_DEG` și `SHOOTER_HOOD_MAX_ANGLE_DEG` descriu
-unghiurile reprezentate de comenzile FTC 0 și 1, înaintea inversării sensului.
-Conversia este:
-
-```text
-poziție FTC = (unghi cerut - unghi minim) / (unghi maxim - unghi minim)
-```
-
-Aceste capete definesc conversia întregii curse a servo-ului; nu sunt o
-limitare suplimentară a cursei mecanice. De exemplu, cu intervalul 0–180°,
-90° produce comanda 0.5. Intervalul real depinde de servo și de transmisie;
-nu presupune că gradele arborelui servo sunt identice cu unghiul de ieșire
-al mingii sau cu unghiul hood-ului dacă mecanismul are o transmisie neliniară.
-
-Intervalul inițial 0–180°, neutrul de 90° și cele trei ținte de 90° sunt
-valori provizorii, de înlocuit prin calibrare pe robot. Cu aceste valori,
-hood-ul rămâne la aceeași poziție pentru toate distanțele. Unghiurile și
-intervalul se pot modifica live prin configurabile; schimbarea intervalului
-schimbă și conversia fiecărui unghi în poziție FTC.
-
-Unghiurile trebuie să fie finite și cuprinse în intervalul configurat, iar
-maximul trebuie să fie strict mai mare decât minimul. O calibrare invalidă
-oprește shooter-ul și backspin-ul. Dacă neutrul sau intervalul devine invalid
-în timpul rulării, servo-ul păstrează ultima comandă validă; nu primește NaN
-sau o comandă în afara intervalului 0–1. Un neutru sau interval invalid la
-INIT blochează inițializarea cu un mesaj explicit. Telemetria arată unghiul
-cerut și validitatea numerică a calibrării; unghiul afișat este comanda,
-nu o măsurare fizică a poziției.
-
-În Replay, hood-ul folosește distanța live și aceleași constante în grade.
-Perechea de viteze înregistrată rămâne neschimbată; CSV-ul păstrează cele
-28 de coloane existente și nu înregistrează separat hood-ul. Când vitezele
-redate sunt zero, inclusiv în pauza de verificare a stupului, hood-ul revine
-la neutru. Dacă distanța live sau punctele de distanță nu sunt valide în
-modul de comandă directă/Replay, hood-ul stă la neutru; vitezele valide
-comandate direct sau înregistrate pot continua. În TeleOp normal, distanța
-sau calibrarea invalidă oprește întregul shooter, ca înainte.
+Fișierele cu 25 sau 26 de coloane sunt citibile, cu shooter-ul oprit. Fișierele
+cu 28 de coloane și antetul curent sunt citibile. Cele cu 29 de coloane și cele
+cu `CheckpointId` trebuie reînregistrate.

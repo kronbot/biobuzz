@@ -58,38 +58,12 @@ public final class Constants {
     public static double SHOOTER_VELOCITY_2 = 4000;
     public static double SHOOTER_VELOCITY_3 = 6000;
 
-    // Servo named "hood". Direction is sampled at INIT; angles can be tuned live.
-    public static boolean SHOOTER_HOOD_REVERSED = false;
-    // Angle represented by FTC position 0 and 1, respectively (before REVERSE).
-    // Provisional 180-degree travel: calibrate these endpoints for the actual servo/linkage.
-    public static double SHOOTER_HOOD_MIN_ANGLE_DEG = 0.0;
-    public static double SHOOTER_HOOD_MAX_ANGLE_DEG = 180.0;
-    public static double SHOOTER_HOOD_NEUTRAL_ANGLE_DEG = 90.0;
-    // Provisional values, NOT a shot calibration. Each angle uses the matching distance above.
-    // Tune farther points to pivot the hood farther forward; numeric direction depends on mounting.
-    public static double SHOOTER_HOOD_ANGLE_1_DEG = 10.0;
-    public static double SHOOTER_HOOD_ANGLE_2_DEG = 90.0;
-    public static double SHOOTER_HOOD_ANGLE_3_DEG = 120.0;
-
     // PIDF configuration is sampled at INIT. Otherwise use the configured motor's defaults.
     public static boolean SHOOTER_CUSTOM_PIDF_ENABLED = false;
     public static double SHOOTER_KP = 0.0;
     public static double SHOOTER_KI = 0.0;
     public static double SHOOTER_KD = 0.0;
     public static double SHOOTER_KF = 0.0;
-
-    public static double SHOOTER_WHEEL_DIAMETER_CM = 6.0;
-    public static double BACKSPIN_WHEEL_DIAMETER_CM = 2.5;
-    // Motor revolutions per wheel revolution, including any external transmission.
-    public static double SHOOTER_GEAR_RATIO = 1.0;
-    public static double BACKSPIN_GEAR_RATIO = 1.0;
-    // Sampled at INIT; verify wheel surface direction on the assembled robot.
-    public static boolean BACKSPIN_REVERSED = true;
-    public static boolean BACKSPIN_CUSTOM_PIDF_ENABLED = false;
-    public static double BACKSPIN_KP = 0.0;
-    public static double BACKSPIN_KI = 0.0;
-    public static double BACKSPIN_KD = 0.0;
-    public static double BACKSPIN_KF = 0.0;
 
     public static double INTAKE_POWER = 1;
     // Sampled at each INIT. When false, no transfer hardware is looked up or commanded.

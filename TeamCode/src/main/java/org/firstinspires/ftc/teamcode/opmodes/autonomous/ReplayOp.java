@@ -390,8 +390,6 @@ public abstract class ReplayOp extends LinearOpMode {
             int expectedColumns;
             if (RecordingFormat.HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.COLUMN_COUNT;
-            } else if (RecordingFormat.SHOOTER_HEADER.equals(header)) {
-                expectedColumns = RecordingFormat.SHOOTER_COLUMN_COUNT;
             } else if (RecordingFormat.WAIT_HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.WAIT_COLUMN_COUNT;
             } else if (RecordingFormat.LEGACY_HEADER.equals(header)) {
@@ -598,7 +596,6 @@ public abstract class ReplayOp extends LinearOpMode {
         final boolean waitForAprilTag;
         final boolean shooterEnabled;
         final double shooterTargetVelocity;
-        final double backspinTargetVelocity;
 
         RobotFrame(String[] values) {
             RecordingFormat.validateRow(values, values.length);
@@ -630,10 +627,6 @@ public abstract class ReplayOp extends LinearOpMode {
             waitForAprilTag = values.length >= RecordingFormat.WAIT_COLUMN_COUNT && "1".equals(values[25]);
             shooterEnabled = values.length >= RecordingFormat.SHOOTER_COLUMN_COUNT && "1".equals(values[26]);
             shooterTargetVelocity = shooterEnabled ? Double.parseDouble(values[27]) : 0;
-            // Pre-merge recordings stored only the shooter; use today's transmission for backspin.
-            backspinTargetVelocity = !shooterEnabled ? 0
-                    : (values.length == RecordingFormat.COLUMN_COUNT ? Double.parseDouble(values[28])
-                    : ShooterController.backspinVelocityFor(shooterTargetVelocity));
         }
 
         DriveCommand feedforward() {

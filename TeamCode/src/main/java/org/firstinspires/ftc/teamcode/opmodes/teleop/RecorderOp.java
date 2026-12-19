@@ -34,7 +34,6 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     private double lastTransferPower;
     private boolean lastAiming;
     private double lastShooterVelocity;
-    private double lastBackspinVelocity;
     private boolean started;
     private int frameCount;
     private int waitPointCount;
@@ -99,7 +98,6 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
                 || waitPressed
                 || robot.drive.isAiming() != lastAiming
                 || robot.shooter.getTargetVelocity() != lastShooterVelocity
-                || robot.shooter.getBackspinTargetVelocity() != lastBackspinVelocity
                 || robot.intake.getPower() != lastIntakePower
                 || robot.transfer.getPower() != lastTransferPower;
         recordFrame(recordTimer.seconds(), importantEvent, waitPressed);
@@ -137,7 +135,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
             String row = String.format(Locale.US,
                     "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,"
                             + "%.4f,%.4f,%.4f,%d,%d,%d,%.4f,%.4f,%.4f,%d,%d,%d,"
-                            + "%.4f,%.4f,%d,%d,%d,%d,%.6f,%.6f\n",
+                            + "%.4f,%.4f,%d,%d,%d,%d,%.6f\n",
                     sampleTime, leftRear.getPower(), rightRear.getPower(),
                     leftFront.getPower(), rightFront.getPower(),
                     pose.getX(), pose.getY(), pose.getHeading(),
@@ -152,8 +150,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
                     blueAlliance ? 1 : 0, intakePower, transferPower,
                     robot.vision.getSelectedPipeline(), controls.leftStickButton.justPressed() ? 1 : 0,
                     waitForAprilTag ? 1 : 0, robot.shooter.isOn() ? 1 : 0,
-                    robot.shooter.getTargetVelocity(),
-                    robot.shooter.getBackspinTargetVelocity());
+                    robot.shooter.getTargetVelocity());
             // Reject invalid sensor values before they can become the final row in the CSV.
             try {
                 RecordingFormat.validateRow(row.trim().split(",", -1));
@@ -166,7 +163,6 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
             lastTransferPower = transferPower;
             lastAiming = robot.drive.isAiming();
             lastShooterVelocity = robot.shooter.getTargetVelocity();
-            lastBackspinVelocity = robot.shooter.getBackspinTargetVelocity();
             frameCount++;
             if (waitForAprilTag) waitPointCount++;
             if (force || sampleTime - lastFlushTime >= 0.5) {

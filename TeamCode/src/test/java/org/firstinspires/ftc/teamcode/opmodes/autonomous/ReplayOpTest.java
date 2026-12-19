@@ -232,11 +232,10 @@ public class ReplayOpTest {
     private String shooterRow(double time, boolean enabled, double velocity, boolean wait, boolean reset) {
         String[] values = row(time, true, 0, 0, reset).split(",");
         values[25] = wait ? "1" : "0";
-        return String.join(",", values) + "," + (enabled ? 1 : 0) + "," + velocity
-                + "," + velocity * 2.4;
+        return String.join(",", values) + "," + (enabled ? 1 : 0) + "," + velocity;
     }
 
-    @Test public void loads29ColumnMotorSetpointsAndLeavesLegacyShooterOff() throws Exception {
+    @Test public void loads28ColumnMotorSetpointsAndLeavesLegacyShooterOff() throws Exception {
         File file = write(RecordingFormat.HEADER,
                 shooterRow(0, false, 0, false, false),
                 shooterRow(0.02, true, 1600, false, false),
@@ -244,7 +243,6 @@ public class ReplayOpTest {
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
         assertFalse(frames.get(0).shooterEnabled);
         assertEquals(1600, frames.get(1).shooterTargetVelocity, 0);
-        assertEquals(3840, frames.get(1).backspinTargetVelocity, 0);
         assertTrue(frames.get(1).shooterEnabled);
         assertEquals(0, frames.get(2).shooterTargetVelocity, 0);
         for (boolean legacy : new boolean[]{true, false}) {
@@ -327,45 +325,14 @@ public class ReplayOpTest {
         assertEquals(1, ReplayOp.selectReplayTurn(false, 0, 0.9, 0.3), 0);
     }
 
-    @Test public void readsPreMergeShooterFormatAndDerivesBackspinFromCurrentTransmission() throws Exception {
-        String first = shooterRow(0, true, 1600, false, false);
-        String last = shooterRow(1, false, 0, true, false);
-        File file = write(RecordingFormat.SHOOTER_HEADER,
-                first.substring(0, first.lastIndexOf(',')),
-                last.substring(0, last.lastIndexOf(',')));
-        List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
-        assertEquals(1600, frames.get(0).shooterTargetVelocity, 0);
-        assertEquals(org.firstinspires.ftc.teamcode.mechanisms.ShooterController
-                .backspinVelocityFor(1600), frames.get(0).backspinTargetVelocity, 0);
-        assertFalse(frames.get(1).shooterEnabled);
-        assertEquals(0, frames.get(1).backspinTargetVelocity, 0);
-        assertTrue(frames.get(1).waitForAprilTag);
-    }
-
-    @Test public void rejectsInvalidBackspinFieldsBeforeWritingAndLoading() throws Exception {
-        for (String value : new String[]{"0", "-1", "NaN", "Infinity"}) {
-            String[] values = shooterRow(0.02, true, 1000, false, false).split(",");
-            values[28] = value;
-            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values));
-            File file = write(RecordingFormat.HEADER,
-                    shooterRow(0, false, 0, false, false), String.join(",", values),
-                    shooterRow(0.04, false, 0, false, false));
-            assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
-        }
-        String[] disabled = shooterRow(0, false, 0, false, false).split(",");
-        disabled[28] = "2400";
-        assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(disabled));
-    }
-
     @Test public void rejectsCheckpointHeadersInsteadOfInterpretingThemAsWaitMarkers() throws Exception {
         for (String header : new String[]{RecordingFormat.LEGACY_HEADER + ",CheckpointId",
-                RecordingFormat.LEGACY_HEADER + ",CheckpointId,ShooterVelocity,BackspinVelocity"}) {
+                RecordingFormat.LEGACY_HEADER + ",CheckpointId,ShooterVelocity"}) {
             File file = write(header, row(0, true, 0, 0, false), row(1, true, 0, 0, false));
             IOException error = assertThrows(IOException.class,
                     () -> ReplayOp.loadRecording(file, true, false));
             assertTrue(error.getMessage().contains("record again"));
         }
     }
-
 
 }
