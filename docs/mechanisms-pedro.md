@@ -193,9 +193,9 @@ distanța curentă și cele trei perechi `SHOOTER_DISTANCE_*_CM` / `SHOOTER_VELO
 Între puncte se interpolează liniar; în afara intervalului se păstrează valoarea
 celui mai apropiat capăt. Calibrarea sau distanța invalidă opresc motorul.
 
-`RecorderOp` scrie 28 de coloane, cu `WaitForAprilTag,ShooterEnabled,` și
-`ShooterTargetVelocity` la final. O schimbare a comenzii shooter-ului forțează
-salvarea unui cadru între eșantioanele periodice de 20 ms.
+`RecorderOp` scrie 29 de coloane, cu `WaitForAprilTag,ShooterEnabled,`
+`ShooterTargetVelocity,FeederPower` la final. O schimbare a comenzii shooter-ului
+sau feeder-ului forțează salvarea unui cadru între eșantioanele periodice de 20 ms.
 
 Replay folosește `ShooterEnabled` pentru pornire/oprire și recalculează viteza din
 distanța live și calibrarea actuală. Viteza salvată în CSV rămâne pentru diagnostic.
@@ -212,6 +212,6 @@ live, folosind Limelight și revenirea existentă la odometrie. Nu se adaugă ro
 continuă să urmărească traseul. Fără autoaim se folosesc rotația înregistrată și
 corecția de orientare.
 
-Fișierele cu 25 sau 26 de coloane sunt citibile, cu shooter-ul oprit. Fișierele
-cu 28 de coloane și antetul curent sunt citibile. Cele cu 29 de coloane și cele
-cu `CheckpointId` trebuie reînregistrate.
+Fișierele cu 25 sau 26 de coloane sunt citibile, cu shooter-ul și feeder-ul oprite.
+Fișierele vechi cu 28 de coloane sunt citibile, cu feeder-ul oprit. Formatul curent
+are 29 de coloane. Fișierele cu `CheckpointId` trebuie reînregistrate.

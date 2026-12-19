@@ -70,6 +70,8 @@ public final class Constants {
     // Enable only after adding a DcMotorEx named "transfer" to the active configuration.
     public static boolean TRANSFER_ENABLED = true;
     public static double TRANSFER_POWER = 0.75;
+    public static double FEEDER_REVERSE_POWER = 0.25;
+    public static double FEEDER_FORWARD_POWER = 0.8;
 
     public static final int LIMELIGHT_RED_1_PIPELINE = 1;
 

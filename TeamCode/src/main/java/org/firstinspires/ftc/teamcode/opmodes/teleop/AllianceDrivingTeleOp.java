@@ -138,6 +138,13 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         robot.update();
         robot.shooter.handleButtons(controls.cross.justPressed(), controls.circle.isPressed(),
                 robot.drive.getSelectedAimDistanceCm());
+        boolean feedingShooter = controls.rightTrigger.getValue() > 0.5
+                && robot.shooter.isOn();
+        if (feedingShooter) robot.transfer.turnOn(false);
+        robot.feeder.handleControls(
+                controls.rightBumper.isPressed() || controls.leftBumper.isPressed(),
+                feedingShooter,
+                robot.shooter.isOn());
         onRobotUpdated();
         logPsiKit();
         addDriverTelemetry();
@@ -242,6 +249,8 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         Logger.recordOutput("Vision/SeesTag", LimelightController.seesArpilTag());
         Logger.recordOutput("Intake/On", robot.intake.isOn());
         Logger.recordOutput("Transfer/On", robot.transfer.isOn());
+        Logger.recordOutput("Feeder/On", robot.feeder.isOn());
+        Logger.recordOutput("Feeder/Power", robot.feeder.getPower());
         Logger.recordOutput("Shooter/On", robot.shooter.isOn());
         Logger.recordOutput("Shooter/Status", robot.shooter.getStatus());
         Logger.recordOutput("Shooter/DistanceCm", robot.shooter.getDistanceCm());
@@ -292,11 +301,13 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         telemetry.addLine("X: start shooter | O: stop shooter (wheel coasts)");
         robot.intake.telemetry(telemetry);
         robot.transfer.telemetry(telemetry);
+        robot.feeder.telemetry(telemetry);
         robot.vision.telemetry(telemetry);
         telemetry.addLine("Triangle: field centric");
         telemetry.addLine(robot.transfer.isAvailable()
-                ? "Hold R1: intake + transfer forward | Hold L1: reverse | Release: stop"
-                : "Hold R1: intake forward | Hold L1: reverse | Release: stop (transfer disabled)");
+                ? "Hold R1: intake + transfer forward, feeder reverse | Hold L1: all reverse"
+                : "Hold R1/L1: intake + feeder reverse (transfer disabled)");
+        telemetry.addLine("R2 > 50% + shooter ON: transfer forward + feeder 80% (priority over R1/L1)");
         telemetry.addLine("L2 > 50%: autoaim | Basket: automatic by Y | L3: reset pose");
         telemetry.addLine("Limelight pipeline follows the aim basket");
     }

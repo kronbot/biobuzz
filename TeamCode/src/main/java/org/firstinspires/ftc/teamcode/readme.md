@@ -8,15 +8,16 @@ Station. Setările pot fi schimbate la INIT; motoarele rulează numai după PLAY
 | Comandă pe gamepad 1 | Acțiune |
 | --- | --- |
 | ↑ / ↓ | Selectează rândul: grup, putere sau sensul unui motor. |
-| ← / → pe rândul Grup | Alege circular unul dintre cele șapte grupuri. |
+| ← / → pe rândul Grup | Alege circular unul dintre cele opt grupuri. |
 | ← / → pe rândul Putere | Schimbă puterea cu 5%, între 0% și 100%; inițial 10%. |
 | ← / → pe rândul unui motor | Alege REVERSE / FORWARD pentru motorul respectiv. |
 | X pe PlayStation / A pe Xbox, ținut apăsat | Rulează grupul; eliberarea oprește motoarele. |
 | O pe PlayStation / B pe Xbox | Oprește rularea. |
 
-Grupurile sunt: drivetrain; intake + transfer; transfer; intake; shooter;
-transfer + shooter; transfer + shooter + intake. Puterea este comună motoarelor
-din grup; sensurile sunt independente și se păstrează la schimbarea grupului.
+Grupurile sunt: drivetrain; intake + transfer; transfer; intake; feeder; shooter;
+transfer + feeder + shooter; transfer + feeder + shooter + intake. Puterea este
+comună motoarelor din grup; sensurile sunt independente și se păstrează la
+schimbarea grupului.
 La STOP se restabilesc direcțiile de la intrarea în OpMode.
 
 Navigarea și orice modificare opresc rularea. Eliberează X/A, apoi apasă din nou
@@ -120,8 +121,11 @@ pornește un replay invalid. Eroarea completă este scrisă și în log cu tag-u
 
 Recorderul folosește exact comenzile TeleOp-ului corespunzător:
 Triangle schimbă referința de condus, L2 peste 50% ține autoaim-ul activ,
-R1/L1 țin intake-ul înainte/invers, iar eliberarea bumperelor îl oprește.
-Transferul urmează bumperele numai când este montat și activat.
+R1/L1 țin intake-ul și transferul înainte/invers și feeder-ul invers la 25%.
+R2 peste 50% comandă transferul înainte și feeder-ul înainte la 80% numai cât
+shooter-ul este pornit; această comandă are prioritate peste bumpere. Eliberarea
+comenzilor oprește feeder-ul, iar transferul revine la comanda bumperelor.
+Transferul funcționează numai când este montat și activat.
 L3 resetează poziția; evenimentul este înregistrat și reprodus.
 
 ### R3: așteptare AprilTag în redarea cronologică
@@ -131,8 +135,8 @@ Conducerea și mecanismele continuă normal în timpul înregistrării. Ținerea
 butonului apăsat produce un singur marcaj.
 
 În replay, cadrele sunt executate o singură dată, în ordinea înregistrată.
-La marcaj, drivetrain-ul se oprește cu BRAKE, iar intake-ul și transferul se
-opresc. Timpul înregistrării îngheață: pauza nu consumă cadrele următoare.
+La marcaj, drivetrain-ul se oprește cu BRAKE, iar intake-ul, transferul și
+feeder-ul se opresc. Timpul înregistrării îngheață: pauza nu consumă cadrele următoare.
 Camera caută un AprilTag proaspăt în pipeline-ul selectat după alianța și
 poziția Y din cadru. Redarea continuă de la marcaj imediat după detectare sau
 după maximum **3 secunde**, chiar dacă tag-ul/camera nu este disponibil.
@@ -163,10 +167,10 @@ Un cadru de oprire sau STOP anulează cererea de pornire.
 
 Primele 21 de coloane urmează formatul referinței. `AimingAtBlue` identifică
 alianța recorderului; comenzile A/B sunt păstrate ca date, fără să adauge funcții
-care nu există în TeleOp-ul Biobuzz. Sunt adăugate șapte coloane:
+care nu există în TeleOp-ul Biobuzz. Sunt adăugate opt coloane:
 `IntakePower,TransferPower,AimPipeline,PoseReset,WaitForAprilTag,`
-`ShooterEnabled,ShooterTargetVelocity`.
-Noul CSV are **28 de coloane**. `WaitForAprilTag` este `0` pe cadrele normale
+`ShooterEnabled,ShooterTargetVelocity,FeederPower`.
+Noul CSV are **29 de coloane**. `WaitForAprilTag` este `0` pe cadrele normale
 și `1` numai pe cadrul în care a fost apăsat R3.
 
 Replay-ul folosește aceeași interpolare și aceiași coeficienți inițiali P/D din
@@ -182,11 +186,13 @@ transferul este refuzat atunci când transferul este dezactivat în cod.
 
 Compatibilitatea înregistrărilor:
 
+- 29 de coloane, cu `FeederPower` la final: formatul curent; feeder-ul urmează
+  exact puterea semnată înregistrată.
 - 28 de coloane, cu `WaitForAprilTag,ShooterEnabled,ShooterTargetVelocity`:
-  formatul curent; starea pornit/oprit este redată, iar viteza se calculează live.
+  compatibil; shooter-ul este redat, iar feeder-ul rămâne oprit.
 - 26 de coloane, cu `WaitForAprilTag`: marcajele sunt păstrate, shooter-ul rămâne oprit.
 - 25 de coloane: compatibil, fără așteptări și fără comenzi shooter.
-- Vechiul format de 29 de coloane trebuie reînregistrat.
+- Alte formate de 29 de coloane sunt refuzate dacă antetul nu corespunde.
 - Formatele cu `CheckpointId`, inclusiv cel de 28 de coloane introdus după
   merge: **trebuie reînregistrate**. Antetul lor este refuzat explicit, pentru
   a nu confunda checkpoint-urile adaptive cu marcajele AprilTag.
@@ -226,7 +232,7 @@ ignorarea vitezei salvate, inclusiv în pauze și la oprire. Testele Limelight
 verifică prospețimea cadrelor și pipeline-ul.
 
 Pe robot, înregistrează un traseu cu porniri/opriri shooter, schimbări de distanță
-și un marcaj R3. La replay, verifică oprirea drivetrain-ului/intake-ului/transferului
+și un marcaj R3. La replay, verifică oprirea drivetrain-ului/intake-ului/transferului/feeder-ului
 la marcaj, păstrarea stării shooter-ului și recalcularea vitezei live, apoi reluarea
 după tag sau 3 s. Verifică și STOP în pauză: shooter-ul trebuie oprit și poziția
 finală salvată. Precizia deplasării și aruncarea necesită validare fizică.

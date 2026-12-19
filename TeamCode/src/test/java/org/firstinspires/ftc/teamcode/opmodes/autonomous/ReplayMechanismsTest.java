@@ -71,7 +71,7 @@ public class ReplayMechanismsTest {
 
     private String row(double time, boolean wait, double velocity) {
         return time + ",0,0,0,0,9,9,0,13,0,0,0,0,0,0,0,0,0,0,0,1,0,0,3,0,"
-                + (wait ? 1 : 0) + "," + (velocity > 0 ? 1 : 0) + "," + velocity;
+                + (wait ? 1 : 0) + "," + (velocity > 0 ? 1 : 0) + "," + velocity + ",0";
     }
 
     private List<ReplayOp.RobotFrame> load(String... rows) throws Exception {

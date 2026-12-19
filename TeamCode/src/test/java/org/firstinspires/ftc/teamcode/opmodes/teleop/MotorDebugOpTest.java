@@ -20,7 +20,8 @@ public class MotorDebugOpTest {
     @Test public void menuListsRequestedGroupsInOrderAndWraps() {
         MotorDebugOp.Menu menu = new MotorDebugOp.Menu();
         String[] expected = {"Drivetrain", "Intake + transfer", "Transfer", "Intake",
-                "Shooter", "Transfer + shooter", "Transfer + shooter + intake"};
+                "Feeder", "Shooter", "Transfer + feeder + shooter",
+                "Transfer + feeder + shooter + intake"};
         for (String label : expected) {
             assertEquals(label, menu.group().label);
             menu.update(false, false, false, true, false, false);
@@ -28,13 +29,13 @@ public class MotorDebugOpTest {
         }
         assertEquals(MotorDebugOp.Group.DRIVETRAIN, menu.group());
         menu.update(false, false, true, false, false, false);
-        assertEquals(MotorDebugOp.Group.TRANSFER_SHOOTER_INTAKE, menu.group());
+        assertEquals(MotorDebugOp.Group.TRANSFER_FEEDER_SHOOTER_INTAKE, menu.group());
     }
 
     @Test public void directionsAreIndependentAndSurviveGroupChanges() {
         MotorDebugOp.Menu menu = new MotorDebugOp.Menu();
-        menu.groupIndex = MotorDebugOp.Group.TRANSFER_SHOOTER.ordinal();
-        menu.row = 3; // Shooter row.
+        menu.groupIndex = MotorDebugOp.Group.TRANSFER_FEEDER_SHOOTER.ordinal();
+        menu.row = 4; // Shooter row.
         boolean transferDirection = menu.reversed[MotorDebugOp.Motor.TRANSFER.ordinal()];
         menu.update(false, false, true, false, false, false);
         assertTrue(menu.reversed[MotorDebugOp.Motor.SHOOTER.ordinal()]);
@@ -164,7 +165,7 @@ public class MotorDebugOpTest {
         op.stop();
     }
 
-    @Test public void combinedGroupRunsOnlyItsThreeMotorsAndStopsOnRelease() {
+    @Test public void combinedGroupRunsOnlyItsFourMotorsAndStopsOnRelease() {
         Map<String, MotorState> devices = new HashMap<>();
         for (MotorDebugOp.Motor motor : MotorDebugOp.Motor.values())
             devices.put(motor.hardwareName, new MotorState());
@@ -176,7 +177,8 @@ public class MotorDebugOpTest {
         op.gamepad1.a = true;
         op.loop();
         for (MotorDebugOp.Motor motor : MotorDebugOp.Motor.values()) {
-            double expected = MotorDebugOp.Group.TRANSFER_SHOOTER_INTAKE.contains(motor) ? 0.1 : 0;
+            double expected = MotorDebugOp.Group.TRANSFER_FEEDER_SHOOTER_INTAKE.contains(motor)
+                    ? 0.1 : 0;
             assertEquals(expected, devices.get(motor.hardwareName).power, 1e-9);
         }
         op.gamepad1.a = false;
@@ -185,8 +187,8 @@ public class MotorDebugOpTest {
         op.stop();
     }
 
-    @Test public void missingCombinedMotorBlocksAllThreeOutputs() {
-        for (MotorDebugOp.Motor missing : MotorDebugOp.Group.TRANSFER_SHOOTER_INTAKE.motors) {
+    @Test public void missingCombinedMotorBlocksAllFourOutputs() {
+        for (MotorDebugOp.Motor missing : MotorDebugOp.Group.TRANSFER_FEEDER_SHOOTER_INTAKE.motors) {
             Map<String, MotorState> devices = new HashMap<>();
             for (MotorDebugOp.Motor motor : MotorDebugOp.Motor.values()) {
                 if (motor != missing) devices.put(motor.hardwareName, new MotorState());

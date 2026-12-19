@@ -230,20 +230,27 @@ public class ReplayOpTest {
         }
     }
     private String shooterRow(double time, boolean enabled, double velocity, boolean wait, boolean reset) {
-        String[] values = row(time, true, 0, 0, reset).split(",");
-        values[25] = wait ? "1" : "0";
-        return String.join(",", values) + "," + (enabled ? 1 : 0) + "," + velocity;
+        return feederRow(time, enabled, velocity, wait, reset, 0);
     }
 
-    @Test public void loads28ColumnMotorSetpointsAndLeavesLegacyShooterOff() throws Exception {
+    private String feederRow(double time, boolean enabled, double velocity, boolean wait,
+                             boolean reset, double feederPower) {
+        String[] values = row(time, true, 0, 0, reset).split(",");
+        values[25] = wait ? "1" : "0";
+        return String.join(",", values) + "," + (enabled ? 1 : 0) + "," + velocity
+                + "," + feederPower;
+    }
+
+    @Test public void loads29ColumnMotorSetpointsAndLeavesLegacyMechanismsOff() throws Exception {
         File file = write(RecordingFormat.HEADER,
                 shooterRow(0, false, 0, false, false),
-                shooterRow(0.02, true, 1600, false, false),
+                feederRow(0.02, true, 1600, false, false, 0.8),
                 shooterRow(0.04, false, 0, false, false));
         List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
         assertFalse(frames.get(0).shooterEnabled);
         assertEquals(1600, frames.get(1).shooterTargetVelocity, 0);
         assertTrue(frames.get(1).shooterEnabled);
+        assertEquals(0.8, frames.get(1).feederPower, 0);
         assertEquals(0, frames.get(2).shooterTargetVelocity, 0);
         for (boolean legacy : new boolean[]{true, false}) {
             String old = row(0, true, 0, 0, false);
@@ -257,7 +264,17 @@ public class ReplayOpTest {
                     old, old2), true, false);
             assertFalse(oldFrames.get(0).shooterEnabled);
             assertEquals(0, oldFrames.get(1).shooterTargetVelocity, 0);
+            assertEquals(0, oldFrames.get(1).feederPower, 0);
         }
+
+        String oldShooterRow = shooterRow(0, true, 1600, false, false);
+        oldShooterRow = oldShooterRow.substring(0, oldShooterRow.lastIndexOf(','));
+        String oldShooterRow2 = shooterRow(1, false, 0, false, false);
+        oldShooterRow2 = oldShooterRow2.substring(0, oldShooterRow2.lastIndexOf(','));
+        List<ReplayOp.RobotFrame> shooterFrames = ReplayOp.loadRecording(write(
+                RecordingFormat.SHOOTER_HEADER, oldShooterRow, oldShooterRow2), true, false);
+        assertTrue(shooterFrames.get(0).shooterEnabled);
+        assertEquals(0, shooterFrames.get(0).feederPower, 0);
     }
 
     @Test public void rejectsInvalidShooterFieldsAndHeaderWidths() throws Exception {
@@ -275,6 +292,18 @@ public class ReplayOpTest {
         File mismatch = write(RecordingFormat.HEADER,
                 row(0, true, 0, 0, false), row(1, true, 0, 0, false));
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(mismatch, true, false));
+    }
+
+    @Test public void rejectsInvalidFeederPower() throws Exception {
+        for (String power : new String[]{"-1.01", "1.01", "NaN", "Infinity"}) {
+            String[] values = shooterRow(0.02, true, 1000, false, false).split(",");
+            values[28] = power;
+            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values));
+        }
+        String[] shooterOff = shooterRow(0.02, false, 0, false, false).split(",");
+        shooterOff[28] = "0.8";
+        assertThrows(NumberFormatException.class,
+                () -> RecordingFormat.validateRow(shooterOff));
     }
 
     @Test public void holdsPreMarkerEnabledStateThroughWaitAndAppliesMarkerAfterResume() {

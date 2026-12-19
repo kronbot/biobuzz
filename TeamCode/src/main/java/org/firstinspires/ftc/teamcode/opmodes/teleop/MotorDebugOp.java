@@ -15,7 +15,7 @@ public final class MotorDebugOp extends OpMode {
     enum Motor {
         LEFT_FRONT("leftFront", true), RIGHT_FRONT("rightFront", false),
         LEFT_REAR("leftRear", true), RIGHT_REAR("rightRear", false),
-        INTAKE("intake", true), TRANSFER("transfer", true),
+        INTAKE("intake", true), TRANSFER("transfer", true), FEEDER("feeder", true),
         SHOOTER("shooter", false);
 
         final String hardwareName;
@@ -32,10 +32,12 @@ public final class MotorDebugOp extends OpMode {
                 Motor.LEFT_REAR, Motor.RIGHT_REAR),
         INTAKE_TRANSFER("Intake + transfer", Motor.INTAKE, Motor.TRANSFER),
         TRANSFER("Transfer", Motor.TRANSFER), INTAKE("Intake", Motor.INTAKE),
+        FEEDER("Feeder", Motor.FEEDER),
         SHOOTER("Shooter", Motor.SHOOTER),
-        TRANSFER_SHOOTER("Transfer + shooter", Motor.TRANSFER, Motor.SHOOTER),
-        TRANSFER_SHOOTER_INTAKE("Transfer + shooter + intake",
-                Motor.TRANSFER, Motor.SHOOTER, Motor.INTAKE);
+        TRANSFER_FEEDER_SHOOTER("Transfer + feeder + shooter",
+                Motor.TRANSFER, Motor.FEEDER, Motor.SHOOTER),
+        TRANSFER_FEEDER_SHOOTER_INTAKE("Transfer + feeder + shooter + intake",
+                Motor.TRANSFER, Motor.FEEDER, Motor.SHOOTER, Motor.INTAKE);
 
         final String label;
         final Motor[] motors;

@@ -5,6 +5,7 @@ import com.pedropathing.geometry.Pose;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.mechanisms.DriveController;
+import org.firstinspires.ftc.teamcode.mechanisms.FeederController;
 import org.firstinspires.ftc.teamcode.mechanisms.IntakeController;
 import org.firstinspires.ftc.teamcode.mechanisms.ShooterController;
 import org.firstinspires.ftc.teamcode.mechanisms.LimelightController;
@@ -23,6 +24,7 @@ public final class KronBot implements NextRobot {
 
     public final ShooterController shooter = new ShooterController();
     public final TransferController transfer = new TransferController();
+    public final FeederController feeder = new FeederController();
     public final LimelightController vision = new LimelightController();
     public Follower follower;
     private final Set<Mechanism> mechanisms;
@@ -33,6 +35,7 @@ public final class KronBot implements NextRobot {
         mechanisms.add(vision);
         mechanisms.add(intake);
         mechanisms.add(transfer);
+        mechanisms.add(feeder);
         mechanisms.add(shooter);
         this.mechanisms = Collections.unmodifiableSet(mechanisms);
     }
@@ -49,6 +52,7 @@ public final class KronBot implements NextRobot {
         drive.initialize();
         intake.initialize(hardwareMap);
         transfer.initialize(hardwareMap);
+        feeder.initialize(hardwareMap);
         shooter.initialize(hardwareMap);
     }
 
@@ -74,7 +78,11 @@ public final class KronBot implements NextRobot {
                 try {
                     transfer.turnOff();
                 } finally {
-                    shooter.turnOff();
+                    try {
+                        feeder.turnOff();
+                    } finally {
+                        shooter.turnOff();
+                    }
                 }
             }
         }

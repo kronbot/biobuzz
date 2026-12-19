@@ -163,6 +163,7 @@ public abstract class ReplayOp extends LinearOpMode {
                     robot.follower.getDrivetrain().startTeleopDrive(true);
                     robot.intake.turnOff();
                     robot.transfer.turnOff();
+                    robot.feeder.turnOff();
                     waitPipeline = waitPipeline(next);
                     robot.vision.selectPipeline(waitPipeline);
                 }
@@ -309,6 +310,7 @@ public abstract class ReplayOp extends LinearOpMode {
             applyShooterFrame(robot.shooter, a, false);
             robot.intake.setPower(a.intakePower);
             robot.transfer.setPower(a.transferPower);
+            robot.feeder.setReplayPower(a.feederPower, robot.shooter.isOn());
             robot.follower.setTeleOpDrive(
                     commandForward, commandStrafe, commandTurn, !fieldCentric);
             robot.update();
@@ -328,7 +330,8 @@ public abstract class ReplayOp extends LinearOpMode {
             telemetry.addData("Pose reset", a.poseReset);
             robot.shooter.telemetry(telemetry);
             if (aimingAtTarget) robot.drive.telemetry(telemetry);
-            telemetry.addData("Intake / transfer", "%.2f / %.2f", a.intakePower, a.transferPower);
+            telemetry.addData("Intake / transfer / feeder", "%.2f / %.2f / %.2f",
+                    a.intakePower, a.transferPower, a.feederPower);
             telemetry.addData("Position error", "%.2f in", positionError);
             telemetry.addData("Mean error", "%.2f in", meanPositionError / ticks);
             telemetry.addData("Peak error", "%.2f in", peakPositionError);
@@ -390,6 +393,8 @@ public abstract class ReplayOp extends LinearOpMode {
             int expectedColumns;
             if (RecordingFormat.HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.COLUMN_COUNT;
+            } else if (RecordingFormat.SHOOTER_HEADER.equals(header)) {
+                expectedColumns = RecordingFormat.SHOOTER_COLUMN_COUNT;
             } else if (RecordingFormat.WAIT_HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.WAIT_COLUMN_COUNT;
             } else if (RecordingFormat.LEGACY_HEADER.equals(header)) {
@@ -596,6 +601,7 @@ public abstract class ReplayOp extends LinearOpMode {
         final boolean waitForAprilTag;
         final boolean shooterEnabled;
         final double shooterTargetVelocity;
+        final double feederPower;
 
         RobotFrame(String[] values) {
             RecordingFormat.validateRow(values, values.length);
@@ -627,6 +633,8 @@ public abstract class ReplayOp extends LinearOpMode {
             waitForAprilTag = values.length >= RecordingFormat.WAIT_COLUMN_COUNT && "1".equals(values[25]);
             shooterEnabled = values.length >= RecordingFormat.SHOOTER_COLUMN_COUNT && "1".equals(values[26]);
             shooterTargetVelocity = shooterEnabled ? Double.parseDouble(values[27]) : 0;
+            feederPower = values.length >= RecordingFormat.FEEDER_COLUMN_COUNT
+                    ? Double.parseDouble(values[28]) : 0;
         }
 
         DriveCommand feedforward() {
