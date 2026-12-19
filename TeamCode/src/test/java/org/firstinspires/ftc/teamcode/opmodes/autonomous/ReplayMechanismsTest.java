@@ -4,10 +4,8 @@ import static org.junit.Assert.*;
 
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.teamcode.mechanisms.ShooterController;
-import org.firstinspires.ftc.teamcode.mechanisms.IntakeRamp;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.RecordingFormat;
 import org.junit.After;
@@ -73,7 +71,7 @@ public class ReplayMechanismsTest {
 
     private String row(double time, boolean wait, double velocity) {
         return time + ",0,0,0,0,9,9,0,13,0,0,0,0,0,0,0,0,0,0,0,1,0,0,3,0,"
-                + (wait ? 1 : 0) + "," + (velocity > 0 ? 1 : 0) + "," + velocity + ",0,0";
+                + (wait ? 1 : 0) + "," + (velocity > 0 ? 1 : 0) + "," + velocity + ",0";
     }
 
     private List<ReplayOp.RobotFrame> load(String... rows) throws Exception {
@@ -87,38 +85,6 @@ public class ReplayMechanismsTest {
 
     private void assertCommands(double velocity) {
         assertEquals(velocity, shooterCommand, 1e-9);
-    }
-
-    @Test public void rampHoldsPreviousPositionDuringWaitAndAppliesMarkerAfterResume() throws Exception {
-        double[] position = {Double.NaN};
-        Servo rampServo = (Servo) Proxy.newProxyInstance(Servo.class.getClassLoader(),
-                new Class<?>[]{Servo.class}, (proxy, method, args) -> {
-                    if ("setPosition".equals(method.getName())) position[0] = (Double) args[0];
-                    return null;
-                });
-        IntakeRamp ramp = new IntakeRamp();
-        ramp.initialize(new HardwareMap(null, null) {
-            @Override public <T> T get(Class<? extends T> type, String name) {
-                assertEquals("intakeRamp", name);
-                return type.cast(rampServo);
-            }
-        });
-        for (boolean detected : new boolean[]{true, false}) {
-            String deployed = row(0, false, 0);
-            deployed = deployed.substring(0, deployed.lastIndexOf(',')) + ",1";
-            List<ReplayOp.RobotFrame> frames = load(deployed, row(1, true, 0));
-            ReplayTimeline timeline = new ReplayTimeline(frames);
-            while (timeline.advance(10)) {
-                ReplayOp.applyIntakeRampFrame(ramp, frames.get(timeline.frameIndex()), timeline.isWaiting());
-            }
-            assertTrue(timeline.isWaiting());
-            assertTrue(ramp.isDeployed());
-            assertEquals(Constants.INTAKE_RAMP_DEPLOYED_POSITION, position[0], 0);
-            assertTrue(timeline.finishWait(detected ? 11 : 13, detected));
-            ReplayOp.applyIntakeRampFrame(ramp, frames.get(1), false);
-            assertFalse(ramp.isDeployed());
-            assertEquals(Constants.INTAKE_RAMP_RETRACTED_POSITION, position[0], 0);
-        }
     }
 
     @Test public void recordedSpeedsAreIgnoredWhileMotorTracksLiveDistance() throws Exception {

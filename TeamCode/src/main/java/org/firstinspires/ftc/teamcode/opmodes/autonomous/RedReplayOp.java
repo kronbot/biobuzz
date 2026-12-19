@@ -6,9 +6,9 @@ import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.psilynx.psikit.ftc.autolog.PsiKitNoAutoLog;
 
 @PsiKitNoAutoLog
-@Autonomous(name = "Replay - Red Alliance", group = Constants.MAIN_GROUP)
+@Autonomous(name = "Replay - Red Alliance - Slot 1", group = Constants.MAIN_GROUP)
 public final class RedReplayOp extends ReplayOp {
     public RedReplayOp() {
-        super(false);
+        super(false, 1);
     }
 }

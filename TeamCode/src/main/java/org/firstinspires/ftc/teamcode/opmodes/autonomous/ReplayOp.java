@@ -9,7 +9,6 @@ import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.KronBot;
 import org.firstinspires.ftc.teamcode.mechanisms.ShooterController;
-import org.firstinspires.ftc.teamcode.mechanisms.IntakeRamp;
 import com.qualcomm.hardware.lynx.LynxModule;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.PoseStorage;
@@ -157,7 +156,6 @@ public abstract class ReplayOp extends LinearOpMode {
                     filteredOmegaError = 0;
                 }
                 applyShooterFrame(robot.shooter, next, timeline.isWaiting());
-                applyIntakeRampFrame(robot.intakeRamp, next, timeline.isWaiting());
                 if (timeline.isWaiting()) {
                     robot.drive.stopAiming();
                     robot.drive.stop();
@@ -181,7 +179,6 @@ public abstract class ReplayOp extends LinearOpMode {
                 wallTime = replayTimer.seconds();
                 boolean resumed = timeline.finishWait(wallTime, tagDetected);
                 robot.shooter.telemetry(telemetry);
-                robot.intakeRamp.telemetry(telemetry);
                 telemetry.addData("Replay", resumed ? "RESUMING" : "WAITING FOR APRILTAG");
                 telemetry.addData("Time", "%.2f / %.2f s", timeline.elapsed(wallTime), replayDuration);
                 telemetry.addData("AprilTag wait point", timeline.waitPointCount());
@@ -314,7 +311,6 @@ public abstract class ReplayOp extends LinearOpMode {
             robot.intake.setPower(a.intakePower);
             robot.transfer.setPower(a.transferPower);
             robot.feeder.setReplayPower(a.feederPower, robot.shooter.isOn());
-            applyIntakeRampFrame(robot.intakeRamp, a, false);
             robot.follower.setTeleOpDrive(
                     commandForward, commandStrafe, commandTurn, !fieldCentric);
             robot.update();
@@ -333,7 +329,6 @@ public abstract class ReplayOp extends LinearOpMode {
             telemetry.addData("Target lock", targetLockName(a));
             telemetry.addData("Pose reset", a.poseReset);
             robot.shooter.telemetry(telemetry);
-            robot.intakeRamp.telemetry(telemetry);
             if (aimingAtTarget) robot.drive.telemetry(telemetry);
             telemetry.addData("Intake / transfer / feeder", "%.2f / %.2f / %.2f",
                     a.intakePower, a.transferPower, a.feederPower);
@@ -354,11 +349,6 @@ public abstract class ReplayOp extends LinearOpMode {
             if (frameIndex == frames.size() - 1 && now >= replayDuration) break;
             idle();
         }
-    }
-
-    static void applyIntakeRampFrame(IntakeRamp ramp, RobotFrame frame, boolean waiting) {
-        // Hold the previous position during a tag wait; apply the marker on resume.
-        if (!waiting) ramp.setDeployed(frame.intakeRampDeployed);
     }
 
     static void applyShooterFrame(ShooterController shooter, RobotFrame frame, boolean waiting) {
@@ -403,8 +393,6 @@ public abstract class ReplayOp extends LinearOpMode {
             int expectedColumns;
             if (RecordingFormat.HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.COLUMN_COUNT;
-            } else if (RecordingFormat.FEEDER_HEADER.equals(header)) {
-                expectedColumns = RecordingFormat.FEEDER_COLUMN_COUNT;
             } else if (RecordingFormat.SHOOTER_HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.SHOOTER_COLUMN_COUNT;
             } else if (RecordingFormat.WAIT_HEADER.equals(header)) {
@@ -614,7 +602,6 @@ public abstract class ReplayOp extends LinearOpMode {
         final boolean shooterEnabled;
         final double shooterTargetVelocity;
         final double feederPower;
-        final boolean intakeRampDeployed;
 
         RobotFrame(String[] values) {
             RecordingFormat.validateRow(values, values.length);
@@ -648,8 +635,6 @@ public abstract class ReplayOp extends LinearOpMode {
             shooterTargetVelocity = shooterEnabled ? Double.parseDouble(values[27]) : 0;
             feederPower = values.length >= RecordingFormat.FEEDER_COLUMN_COUNT
                     ? Double.parseDouble(values[28]) : 0;
-            intakeRampDeployed = values.length >= RecordingFormat.INTAKE_RAMP_COLUMN_COUNT
-                    && "1".equals(values[29]);
         }
 
         DriveCommand feedforward() {

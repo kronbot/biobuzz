@@ -167,10 +167,10 @@ Un cadru de oprire sau STOP anulează cererea de pornire.
 
 Primele 21 de coloane urmează formatul referinței. `AimingAtBlue` identifică
 alianța recorderului; comenzile A/B sunt păstrate ca date, fără să adauge funcții
-care nu există în TeleOp-ul Biobuzz. Sunt adăugate nouă coloane:
+care nu există în TeleOp-ul Biobuzz. Sunt adăugate opt coloane:
 `IntakePower,TransferPower,AimPipeline,PoseReset,WaitForAprilTag,`
-`ShooterEnabled,ShooterTargetVelocity,FeederPower,IntakeRampDeployed`.
-Noul CSV are **30 de coloane**. `WaitForAprilTag` este `0` pe cadrele normale
+`ShooterEnabled,ShooterTargetVelocity,FeederPower`.
+Noul CSV are **29 de coloane**. `WaitForAprilTag` este `0` pe cadrele normale
 și `1` numai pe cadrul în care a fost apăsat R3.
 
 Replay-ul folosește aceeași interpolare și aceiași coeficienți inițiali P/D din
@@ -186,14 +186,13 @@ transferul este refuzat atunci când transferul este dezactivat în cod.
 
 Compatibilitatea înregistrărilor:
 
-- 30 de coloane: formatul curent; `IntakeRampDeployed` (0/1) redă starea rampei.
-- 29 de coloane, cu `FeederPower` la final: compatibil; feeder-ul urmează
-  exact puterea semnată înregistrată. În toate formatele vechi rampa rămâne retrasă.
+- 29 de coloane, cu `FeederPower` la final: formatul curent; feeder-ul urmează
+  exact puterea semnată înregistrată.
 - 28 de coloane, cu `WaitForAprilTag,ShooterEnabled,ShooterTargetVelocity`:
   compatibil; shooter-ul este redat, iar feeder-ul rămâne oprit.
 - 26 de coloane, cu `WaitForAprilTag`: marcajele sunt păstrate, shooter-ul rămâne oprit.
 - 25 de coloane: compatibil, fără așteptări și fără comenzi shooter.
-- Alte formate de 29/30 de coloane sunt refuzate dacă antetul nu corespunde.
+- Alte formate de 29 de coloane sunt refuzate dacă antetul nu corespunde.
 - Formatele cu `CheckpointId`, inclusiv cel de 28 de coloane introdus după
   merge: **trebuie reînregistrate**. Antetul lor este refuzat explicit, pentru
   a nu confunda checkpoint-urile adaptive cu marcajele AprilTag.
@@ -369,18 +368,3 @@ Note: Some names start with "Team" and others start with "team".  This is intent
 5)  Add:    include ':Team0417' to the "/settings.gradle" file.
     
 6)  Open up Android Studios and clean out any old files by using the menu to "Build/Clean Project""
-
-### Rampa intake (servo)
-
-Subsystem-ul `mechanisms/IntakeRamp.java` folosește un servo pozițional numit
-`intakeRamp` în configurația FTC. În TeleOp/Recorder (ambele alianțe) și în
-`Debug - Motors`, Square comută deploy/retract o singură dată pe apăsare,
-după START. Debug funcționează și dacă servo-ul lipsește, afișând acest lucru.
-La INIT și STOP rampa este retrasă.
-
-Calibrează `INTAKE_RAMP_RETRACTED_POSITION` (implicit 0.0) și
-`INTAKE_RAMP_DEPLOYED_POSITION` (implicit 1.0) în `utils/Constants.java`
-conform limitelor mecanice. Pozițiile sunt normalizate în intervalul 0..1.
-Recorder-ul salvează imediat schimbarea stării în coloana `IntakeRampDeployed`.
-Replay-ul aplică starea înregistrată, fără interpolare. În așteptările AprilTag,
-rampa păstrează starea anterioară; comanda cadrului cu marcaj se aplică după reluare.

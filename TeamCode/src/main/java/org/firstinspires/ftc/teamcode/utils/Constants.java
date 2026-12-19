@@ -65,9 +65,6 @@ public final class Constants {
     public static double SHOOTER_KD = 0.0;
     public static double SHOOTER_KF = 0.0;
 
-    // Normalized servo positions (0..1): calibrate to the physical ramp before use.
-    public static double INTAKE_RAMP_RETRACTED_POSITION = 0.0;
-    public static double INTAKE_RAMP_DEPLOYED_POSITION = 1.0;
 
     public static double INTAKE_POWER = 1;
     // Sampled at each INIT. When false, no transfer hardware is looked up or commanded.
