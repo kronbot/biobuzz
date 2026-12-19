@@ -98,6 +98,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
             selectStartPose(initialStartPose(), initialStartPoseName());
         }
 
+        onRobotInitLoop();
         robot.update();
         logPsiKit();
         addInitTelemetry();
@@ -221,6 +222,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
     }
 
     protected void onRobotInit() {}
+    protected void onRobotInitLoop() {}
     protected void onRobotStart() {}
     protected void onRobotUpdated() {}
     protected void onRobotLoop() {}

@@ -16,7 +16,7 @@ public final class FeederController implements Mechanism {
 
     public void initialize(HardwareMap hardwareMap) {
         feederMotor = hardwareMap.get(DcMotorEx.class, "feeder");
-        feederMotor.setDirection(DcMotorSimple.Direction.REVERSE);
+        feederMotor.setDirection(DcMotorSimple.Direction.FORWARD);
         feederMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         turnOff();
     }

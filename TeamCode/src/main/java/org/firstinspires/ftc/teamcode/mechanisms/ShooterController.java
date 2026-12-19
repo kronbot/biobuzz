@@ -21,6 +21,7 @@ public class ShooterController implements Mechanism {
         distanceCm = Double.NaN;
         shooterMotor = hardwareMap.get(DcMotorEx.class, "shooter");
         turnOff();
+        shooterMotor.setDirection(DcMotor.Direction.REVERSE);
         shooterMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         if (Constants.SHOOTER_CUSTOM_PIDF_ENABLED) {

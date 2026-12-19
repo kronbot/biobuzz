@@ -26,6 +26,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     private DcMotorEx leftFront, rightFront, leftRear, rightRear;
     private GoBildaPinpointDriver pinpoint;
     private final String recordingFileName;
+    private int selectedSlot = 1;
     private String recordingFilePath;
     private String recordingError;
     private double lastRecordTime;
@@ -40,8 +41,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     private int waitPointCount;
 
     protected RecorderOp(KronBot robot, boolean blueAlliance) {
-        this(robot, blueAlliance, blueAlliance
-                ? RecordingFormat.BLUE_FILE_NAME : RecordingFormat.RED_FILE_NAME);
+        this(robot, blueAlliance, null);
     }
 
     protected RecorderOp(KronBot robot, boolean blueAlliance, String recordingFileName) {
@@ -67,7 +67,32 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
         leftRear = hardwareMap.get(DcMotorEx.class, "leftRear");
         rightRear = hardwareMap.get(DcMotorEx.class, "rightRear");
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
-        File file = RecordingFormat.file(recordingFileName);
+        updateRecordingFilePath();
+    }
+
+    @Override protected void onRobotInitLoop() {
+        if (recordingFileName == null && !started) {
+            if (controls.leftBumper.justPressed()) {
+                selectedSlot = (selectedSlot + RecordingFormat.SLOT_COUNT - 2)
+                        % RecordingFormat.SLOT_COUNT + 1;
+            } else if (controls.rightBumper.justPressed()) {
+                selectedSlot = selectedSlot % RecordingFormat.SLOT_COUNT + 1;
+            }
+            updateRecordingFilePath();
+        }
+    }
+
+    private File selectedRecordingFile() {
+        return recordingFileName == null ? RecordingFormat.file(blueAlliance, selectedSlot)
+                : RecordingFormat.file(recordingFileName);
+    }
+
+    private void updateRecordingFilePath() {
+        recordingFilePath = selectedRecordingFile().getAbsolutePath();
+    }
+
+    private void openRecorder() {
+        File file = selectedRecordingFile();
         recordingFilePath = file.getAbsolutePath();
         try {
             File directory = file.getParentFile();
@@ -86,6 +111,8 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     }
 
     @Override protected void onRobotStart() {
+        // Do not truncate any slot during INIT; only PLAY starts overwriting it.
+        openRecorder();
         started = true;
         recordTimer.reset();
         lastRecordTime = 0;
@@ -106,6 +133,10 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     }
 
     @Override protected void onRobotLoop() {
+        if (recordingFileName == null) {
+            telemetry.addData("Recording slot", "%d / %d", selectedSlot, RecordingFormat.SLOT_COUNT);
+            if (!started) telemetry.addLine("INIT: L1/R1 = select slot to overwrite at PLAY");
+        }
         telemetry.addData("Recording", recordingError != null ? "FAILED"
                 : (started ? (dataRecorder == null ? "SAVED" : "ACTIVE") : "READY"));
         telemetry.addData("Recording file", recordingFilePath);

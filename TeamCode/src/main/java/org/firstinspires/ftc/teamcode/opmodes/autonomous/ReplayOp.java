@@ -43,8 +43,11 @@ public abstract class ReplayOp extends LinearOpMode {
     private final String recordingFileName;
 
     protected ReplayOp(boolean blueAlliance) {
-        this(blueAlliance, blueAlliance
-                ? RecordingFormat.BLUE_FILE_NAME : RecordingFormat.RED_FILE_NAME);
+        this(blueAlliance, 1);
+    }
+
+    protected ReplayOp(boolean blueAlliance, int slot) {
+        this(blueAlliance, RecordingFormat.fileName(blueAlliance, slot));
     }
 
     protected ReplayOp(boolean blueAlliance, String recordingFileName) {

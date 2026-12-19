@@ -4,6 +4,7 @@ import java.io.File;
 
 /** Shared CSV contract between RecorderOp and ReplayOp, as in FTC_TestRobot. */
 public final class RecordingFormat {
+    public static final int SLOT_COUNT = 4;
     public static final String BLUE_FILE_NAME = "robot_recording_blue.csv";
     public static final String RED_FILE_NAME = "robot_recording_red.csv";
     public static final String LEGACY_HEADER =
@@ -25,7 +26,20 @@ public final class RecordingFormat {
     public static final int MODE_HOLDING_POSE = 2;
 
     public static File file(boolean blueAlliance) {
-        return file(blueAlliance ? BLUE_FILE_NAME : RED_FILE_NAME);
+        return file(blueAlliance, 1);
+    }
+
+    public static File file(boolean blueAlliance, int slot) {
+        return file(fileName(blueAlliance, slot));
+    }
+
+    public static String fileName(boolean blueAlliance, int slot) {
+        if (slot < 1 || slot > SLOT_COUNT) {
+            throw new IllegalArgumentException("Recording slot must be between 1 and " + SLOT_COUNT);
+        }
+        String base = blueAlliance ? BLUE_FILE_NAME : RED_FILE_NAME;
+        // Keep existing recordings available as slot 1.
+        return slot == 1 ? base : base.substring(0, base.length() - 4) + "_slot" + slot + ".csv";
     }
 
     /** Allows each concrete Recorder/Replay OpMode pair to own one fixed CSV file. */
