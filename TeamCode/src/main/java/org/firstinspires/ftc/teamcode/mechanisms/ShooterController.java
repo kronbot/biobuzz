@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.mechanisms;
 
+import com.bylazar.telemetry.PanelsTelemetry;
+import com.bylazar.telemetry.TelemetryManager;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
@@ -159,13 +161,21 @@ public class ShooterController implements Mechanism {
     public String getStatus() { return status; }
 
     public void telemetry(Telemetry telemetry) {
+        double actualVelocity = getMeasuredVelocity();
+        double velocityError = targetVelocity - actualVelocity;
+        TelemetryManager panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
+        panelsTelemetry.addData("Shooter Desired Velocity", targetVelocity);
+        panelsTelemetry.addData("Shooter Actual Velocity", actualVelocity);
+        panelsTelemetry.addData("Shooter Velocity Error", velocityError);
+        panelsTelemetry.update();
+
         telemetry.addLine("--- SHOOTER ---");
         telemetry.addData("Shooter status", status);
         if (!isCalibrationValid()) telemetry.addLine("Shooter distance/velocity calibration required");
         telemetry.addData("Shooter distance", "%.1f cm", distanceCm);
         telemetry.addData("Shooter target / measured", "%.1f / %.1f ticks/s",
-                targetVelocity, getMeasuredVelocity());
-        telemetry.addData("Shooter velocity error", "%.1f ticks/s", targetVelocity - getMeasuredVelocity());
+                targetVelocity, actualVelocity);
+        telemetry.addData("Shooter velocity error", "%.1f ticks/s", velocityError);
         telemetry.addData("Shooter power", "%.3f", getPower());
     }
 }

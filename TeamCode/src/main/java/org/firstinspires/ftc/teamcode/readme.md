@@ -126,6 +126,10 @@ R2 peste 50% comandă transferul înainte și feeder-ul înainte la 80% numai c�
 shooter-ul este pornit; această comandă are prioritate peste bumpere. Eliberarea
 comenzilor oprește feeder-ul, iar transferul revine la comanda bumperelor.
 Transferul funcționează numai când este montat și activat.
+Săgeata jos ținută apăsată după PLAY pornește doar intake-ul, în același sens și
+la aceeași putere ca R1; la eliberare se oprește. R1/L1 au prioritate dacă sunt
+apăsate simultan cu săgeata jos. Puterea intake-ului este înregistrată și reprodusă.
+În INIT, săgeata jos încarcă în continuare poziția salvată din ultimul replay.
 L3 resetează poziția; evenimentul este înregistrat și reprodus.
 
 ### R3: așteptare AprilTag în redarea cronologică
@@ -149,6 +153,10 @@ un marcaj în primul cadru nu pornește shooter-ul înainte de încheierea aște
 Marcajele nu sunt sărite dacă o iterație lentă depășește momentul lor sau finalul.
 
 ### Shooter
+
+În Panels, graficele pot folosi seriile numerice `Shooter Desired Velocity`,
+`Shooter Actual Velocity` și `Shooter Velocity Error`, toate în ticks/s.
+Sunt actualizate în TeleOp, Recorder și Replay, inclusiv cu shooter-ul oprit.
 
 Subsystem-ul controlează exclusiv motorul `shooter`. Recorderul salvează
 `ShooterEnabled` și `ShooterTargetVelocity` (ticks/s). Replay folosește numai

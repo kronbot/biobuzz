@@ -192,6 +192,9 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         } else if (controls.leftBumper.isPressed()) {
             robot.intake.turnOn(true);
             robot.transfer.turnOn(true);
+        } else if (controls.dpadDown.isPressed()) {
+            robot.intake.turnOn(false);
+            robot.transfer.turnOff();
         } else {
             robot.intake.turnOff();
             robot.transfer.turnOff();
@@ -310,6 +313,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
                 ? "Hold R1: intake + transfer forward, feeder reverse | Hold L1: all reverse"
                 : "Hold R1/L1: intake + feeder reverse (transfer disabled)");
         telemetry.addLine("R2 > 50% + shooter ON: transfer forward + feeder 80% (priority over R1/L1)");
+        telemetry.addLine("Hold D-pad down: intake only, same direction as R1");
         telemetry.addLine("L2 > 50%: autoaim | Basket: automatic by Y | L3: reset pose");
         telemetry.addLine("Limelight pipeline follows the aim basket");
     }
