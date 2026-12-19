@@ -241,8 +241,24 @@ public class ReplayOpTest {
                 + "," + feederPower;
     }
 
+    @Test public void loadsRampStatesAndRejectsInvalidRampValues() throws Exception {
+        String base = shooterRow(0, false, 0, false, false);
+        List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(write(RecordingFormat.HEADER,
+                base + ",0", shooterRow(1, false, 0, false, false) + ",1"), true, false);
+        assertFalse(frames.get(0).intakeRampDeployed);
+        assertTrue(frames.get(1).intakeRampDeployed);
+        for (String invalid : new String[]{"-1", "2", "1.0", "NaN", "Infinity", ""}) {
+            String[] values = (base + "," + invalid).split(",", -1);
+            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values));
+            File file = write(RecordingFormat.HEADER, base + ",0", String.join(",", values),
+                    shooterRow(1, false, 0, false, false) + ",1");
+            assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
+        }
+        assertFalse(new ReplayOp.RobotFrame(base.split(",")).intakeRampDeployed);
+    }
+
     @Test public void loads29ColumnMotorSetpointsAndLeavesLegacyMechanismsOff() throws Exception {
-        File file = write(RecordingFormat.HEADER,
+        File file = write(RecordingFormat.FEEDER_HEADER,
                 shooterRow(0, false, 0, false, false),
                 feederRow(0.02, true, 1600, false, false, 0.8),
                 shooterRow(0.04, false, 0, false, false));
@@ -283,13 +299,13 @@ public class ReplayOpTest {
                 {"1", "Infinity"}}) {
             String[] values = shooterRow(0.02, true, 1000, false, false).split(",");
             values[26] = pair[0]; values[27] = pair[1];
-            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values));
-            File file = write(RecordingFormat.HEADER,
+            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values, values.length));
+            File file = write(RecordingFormat.FEEDER_HEADER,
                     shooterRow(0, false, 0, false, false), String.join(",", values),
                     shooterRow(0.04, false, 0, false, false));
             assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
         }
-        File mismatch = write(RecordingFormat.HEADER,
+        File mismatch = write(RecordingFormat.FEEDER_HEADER,
                 row(0, true, 0, 0, false), row(1, true, 0, 0, false));
         assertThrows(IOException.class, () -> ReplayOp.loadRecording(mismatch, true, false));
     }
@@ -298,12 +314,12 @@ public class ReplayOpTest {
         for (String power : new String[]{"-1.01", "1.01", "NaN", "Infinity"}) {
             String[] values = shooterRow(0.02, true, 1000, false, false).split(",");
             values[28] = power;
-            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values));
+            assertThrows(NumberFormatException.class, () -> RecordingFormat.validateRow(values, values.length));
         }
         String[] shooterOff = shooterRow(0.02, false, 0, false, false).split(",");
         shooterOff[28] = "0.8";
         assertThrows(NumberFormatException.class,
-                () -> RecordingFormat.validateRow(shooterOff));
+                () -> RecordingFormat.validateRow(shooterOff, shooterOff.length));
     }
 
     @Test public void holdsPreMarkerEnabledStateThroughWaitAndAppliesMarkerAfterResume() {

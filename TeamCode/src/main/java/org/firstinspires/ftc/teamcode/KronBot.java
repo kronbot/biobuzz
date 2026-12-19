@@ -7,6 +7,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.teamcode.mechanisms.DriveController;
 import org.firstinspires.ftc.teamcode.mechanisms.FeederController;
 import org.firstinspires.ftc.teamcode.mechanisms.IntakeController;
+import org.firstinspires.ftc.teamcode.mechanisms.IntakeRamp;
 import org.firstinspires.ftc.teamcode.mechanisms.ShooterController;
 import org.firstinspires.ftc.teamcode.mechanisms.LimelightController;
 import org.firstinspires.ftc.teamcode.mechanisms.TransferController;
@@ -21,6 +22,7 @@ import dev.nextftc.robot.NextRobot;
 public final class KronBot implements NextRobot {
     public final DriveController drive = new DriveController(this);
     public final IntakeController intake = new IntakeController();
+    public final IntakeRamp intakeRamp = new IntakeRamp();
 
     public final ShooterController shooter = new ShooterController();
     public final TransferController transfer = new TransferController();
@@ -34,6 +36,7 @@ public final class KronBot implements NextRobot {
         mechanisms.add(drive);
         mechanisms.add(vision);
         mechanisms.add(intake);
+        mechanisms.add(intakeRamp);
         mechanisms.add(transfer);
         mechanisms.add(feeder);
         mechanisms.add(shooter);
@@ -51,6 +54,7 @@ public final class KronBot implements NextRobot {
         follower.update();
         drive.initialize();
         intake.initialize(hardwareMap);
+        intakeRamp.initialize(hardwareMap);
         transfer.initialize(hardwareMap);
         feeder.initialize(hardwareMap);
         shooter.initialize(hardwareMap);
@@ -81,7 +85,11 @@ public final class KronBot implements NextRobot {
                     try {
                         feeder.turnOff();
                     } finally {
-                        shooter.turnOff();
+                        try {
+                            shooter.turnOff();
+                        } finally {
+                            intakeRamp.retract();
+                        }
                     }
                 }
             }

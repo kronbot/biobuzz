@@ -132,6 +132,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         updateAutoAim();
         handlePoseReset();
         handleIntakeAndTransferButtons();
+        if (controls.square.justPressed()) robot.intakeRamp.toggle();
 
         updateAimPipeline();
         robot.drive.runManual(controls);
@@ -248,6 +249,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         Logger.recordOutput("Vision/Tx", LimelightController.getAimTx());
         Logger.recordOutput("Vision/SeesTag", LimelightController.seesArpilTag());
         Logger.recordOutput("Intake/On", robot.intake.isOn());
+        Logger.recordOutput("IntakeRamp/Deployed", robot.intakeRamp.isDeployed());
         Logger.recordOutput("Transfer/On", robot.transfer.isOn());
         Logger.recordOutput("Feeder/On", robot.feeder.isOn());
         Logger.recordOutput("Feeder/Power", robot.feeder.getPower());
@@ -302,6 +304,8 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         robot.intake.telemetry(telemetry);
         robot.transfer.telemetry(telemetry);
         robot.feeder.telemetry(telemetry);
+        robot.intakeRamp.telemetry(telemetry);
+        telemetry.addLine("Square: toggle intake ramp deploy/retract");
         robot.vision.telemetry(telemetry);
         telemetry.addLine("Triangle: field centric");
         telemetry.addLine(robot.transfer.isAvailable()

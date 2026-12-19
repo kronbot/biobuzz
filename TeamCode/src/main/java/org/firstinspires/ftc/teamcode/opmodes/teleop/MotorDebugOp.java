@@ -8,6 +8,8 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 
 import org.firstinspires.ftc.teamcode.utils.Constants;
+import org.firstinspires.ftc.teamcode.mechanisms.IntakeRamp;
+import com.qualcomm.robotcore.hardware.Servo;
 
 /** Direct motor test: no follower, camera, distance calibration or velocity PID. */
 @TeleOp(name = "Debug - Motors", group = Constants.MAIN_GROUP)
@@ -110,6 +112,9 @@ public final class MotorDebugOp extends OpMode {
     private final DcMotorEx[] motors = new DcMotorEx[Motor.values().length];
     private final DcMotorSimple.Direction[] originalDirections =
             new DcMotorSimple.Direction[Motor.values().length];
+    private final IntakeRamp intakeRamp = new IntakeRamp();
+    private boolean rampAvailable;
+    private boolean wasSquare;
     private Menu menu;
     private boolean running;
 
@@ -120,6 +125,8 @@ public final class MotorDebugOp extends OpMode {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
         }
         try {
+            rampAvailable = hardwareMap.tryGet(Servo.class, "intakeRamp") != null;
+            if (rampAvailable) intakeRamp.initialize(hardwareMap);
             for (Motor motor : Motor.values()) {
                 DcMotorEx device = hardwareMap.tryGet(DcMotorEx.class, motor.hardwareName);
                 if (device == null) continue;
@@ -140,17 +147,21 @@ public final class MotorDebugOp extends OpMode {
 
     @Override public void init_loop() {
         readMenu();
+        wasSquare = gamepad1.square;
         menu.disarm();
         showMenu(false);
     }
 
     @Override public void start() {
+        wasSquare = gamepad1.square;
         menu.disarm();
     }
 
     @Override public void loop() {
         try {
             running = readMenu() && groupAvailable();
+            if (rampAvailable && gamepad1.square && !wasSquare) intakeRamp.toggle();
+            wasSquare = gamepad1.square;
             for (Motor motor : Motor.values()) {
                 DcMotorEx device = motors[motor.ordinal()];
                 if (device == null) continue;
@@ -197,6 +208,9 @@ public final class MotorDebugOp extends OpMode {
         }
         telemetry.addData("Stare", status(active));
         telemetry.addLine("Test cu putere directa, fara PID de viteza");
+        telemetry.addLine("Square: deploy/retract rampa intake (dupa START)");
+        if (rampAvailable) intakeRamp.telemetry(telemetry);
+        else telemetry.addData("intakeRamp", "LIPSESTE din configuratia FTC");
         for (Motor motor : menu.group().motors) {
             DcMotorEx device = motors[motor.ordinal()];
             if (device == null) {
@@ -233,6 +247,12 @@ public final class MotorDebugOp extends OpMode {
                 if (failure == null) failure = error;
                 else failure.addSuppressed(error);
             }
+        }
+        try {
+            intakeRamp.retract();
+        } catch (RuntimeException error) {
+            if (failure == null) failure = error;
+            else failure.addSuppressed(error);
         }
         if (failure != null) throw failure;
     }
