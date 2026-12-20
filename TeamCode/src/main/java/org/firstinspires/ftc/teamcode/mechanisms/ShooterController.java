@@ -164,6 +164,7 @@ public class ShooterController implements Mechanism {
         double actualVelocity = getMeasuredVelocity();
         double velocityError = targetVelocity - actualVelocity;
         TelemetryManager panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
+        panelsTelemetry.addData("Shooter Distance", distanceCm);
         panelsTelemetry.addData("Shooter Desired Velocity", targetVelocity);
         panelsTelemetry.addData("Shooter Actual Velocity", actualVelocity);
         panelsTelemetry.addData("Shooter Velocity Error", velocityError);

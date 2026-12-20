@@ -70,19 +70,24 @@ Directorul este `Constants.RECORDING_DIRECTORY`, implicit `/sdcard`. Numele sunt
 
 ### Poziția de început a recorderului
 
-În `utils/Constants.java`, completează independent cele două seturi:
+În `utils/Constants.java`, completează câte o pereche X/Y pentru fiecare culoare și parte:
 
 | Recorder | X (inch) | Y (inch) | Orientare (grade) |
 | --- | --- | --- | --- |
-| Blue | `BLUE_RECORDER_START_X` | `BLUE_RECORDER_START_Y` | `BLUE_RECORDER_START_HEADING_DEG` |
-| Red | `RED_RECORDER_START_X` | `RED_RECORDER_START_Y` | `RED_RECORDER_START_HEADING_DEG` |
+| Blue stânga | `BLUE_RECORDER_LEFT_START_X` | `BLUE_RECORDER_LEFT_START_Y` | `BLUE_RECORDER_START_HEADING_DEG` |
+| Blue dreapta | `BLUE_RECORDER_RIGHT_START_X` | `BLUE_RECORDER_RIGHT_START_Y` | `BLUE_RECORDER_START_HEADING_DEG` |
+| Red stânga | `RED_RECORDER_LEFT_START_X` | `RED_RECORDER_LEFT_START_Y` | `RED_RECORDER_START_HEADING_DEG` |
+| Red dreapta | `RED_RECORDER_RIGHT_START_X` | `RED_RECORDER_RIGHT_START_Y` | `RED_RECORDER_START_HEADING_DEG` |
 
-Valorile inițiale pentru ambele culori sunt `(9, 9, 90°)`, aceeași origine ca în
-recorderul vechi; înlocuiește-le cu pozițiile măsurate pe teren. Recorderul
-citește constantele la INIT. Dacă le schimbi din Panels în timpul INIT,
-apasă D-pad sus pentru a le reaplica. Conversia grade → radiani se face în cod.
-Constantele generale `LEFT_START_X`, `RIGHT_START_X`, `START_Y` și
-`START_HEADING_DEG` rămân pentru selecția manuală stânga/dreapta din driving.
+Valorile inițiale pentru ambele culori sunt `(9, 9, 90°)` în stânga și
+`(135, 9, 90°)` în dreapta; înlocuiește-le cu pozițiile măsurate pe teren.
+Orientarea este comună celor două poziții ale aceleiași culori.
+Recorderul pornește din stânga. În INIT, D-pad stânga/dreapta selectează
+poziția, iar D-pad sus reaplică poziția implicită din stânga. Reapasă direcția
+dorită și după modificări din Panels. L3 în timpul înregistrării resetează
+poziția folosind constantele recorderului pentru partea curentă (după X).
+Conversia grade → radiani se face în cod. Constantele generale `LEFT_START_X`,
+`RIGHT_START_X`, `START_Y` și `START_HEADING_DEG` rămân pentru TeleOp normal.
 
 Primul cadru CSV conține poziția efectiv selectată. Replay-ul își ia originea
 din acel cadru; schimbarea constantelor nu modifică înregistrările existente.

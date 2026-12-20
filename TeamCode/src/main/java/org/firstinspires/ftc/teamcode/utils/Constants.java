@@ -41,22 +41,34 @@ public final class Constants {
     public static double CENTER_Y = 72.0;
     public static double CENTER_HEADING_DEG = 90.0;
 
-    // Recorder origins: X/Y in inches, heading in degrees. Set these for each alliance.
-    // Defaults preserve the previous recorder origin until measured on the field.
-    public static double BLUE_RECORDER_START_X = 9.0;
-    public static double BLUE_RECORDER_START_Y = 9.0;
-    public static double BLUE_RECORDER_START_HEADING_DEG = 90.0;
-    public static double RED_RECORDER_START_X = 9.0;
-    public static double RED_RECORDER_START_Y = 9.0;
-    public static double RED_RECORDER_START_HEADING_DEG = 90.0;
+    // Recorder origins: independent X/Y pairs (inches) for each alliance and side.
+    // Heading is in degrees and shared by both starting sides of the same alliance.
+    public static double BLUE_RECORDER_LEFT_START_X = 103;
+    public static double BLUE_RECORDER_LEFT_START_Y = 9.0;
+    public static double BLUE_RECORDER_LEFT_HEADING_DEG = 90;
+
+    public static double BLUE_RECORDER_RIGHT_START_X = 103.0;
+    public static double BLUE_RECORDER_RIGHT_START_Y = 135.0;
+    public static double BLUE_RECORDER_RIGHT_HEADING_DEG = 270;
+//    public static double BLUE_RECORDER_START_HEADING_DEG = 135.0;
+
+    public static double RED_RECORDER_LEFT_START_X = 38.0;
+    public static double RED_RECORDER_LEFT_START_Y = 135.0;
+    public static double RED_RECORDER_LEFT_HEADING_DEG = 270;
+
+    public static double RED_RECORDER_RIGHT_START_X = 38;
+    public static double RED_RECORDER_RIGHT_START_Y = 9;
+    public static double RED_RECORDER_RIGHT_HEADING_DEG = 90;
+
+//    public static double RED_RECORDER_START_HEADING_DEG = 270;
 
     // Shooter velocities are encoder ticks per second, not motor power or RPM.
-    public static double SHOOTER_DISTANCE_1_CM = 10;
-    public static double SHOOTER_DISTANCE_2_CM = 20;
-    public static double SHOOTER_DISTANCE_3_CM = 30;
-    public static double SHOOTER_VELOCITY_1 = 2000;
-    public static double SHOOTER_VELOCITY_2 = 4000;
-    public static double SHOOTER_VELOCITY_3 = 6000;
+    public static double SHOOTER_DISTANCE_1_CM = 30;
+    public static double SHOOTER_DISTANCE_2_CM = 80;
+    public static double SHOOTER_DISTANCE_3_CM = 110;
+    public static double SHOOTER_VELOCITY_1 = 1200;
+    public static double SHOOTER_VELOCITY_2 = 1650;
+    public static double SHOOTER_VELOCITY_3 = 1750;
 
     // PIDF configuration is sampled at INIT. Otherwise use the configured motor's defaults.
     public static boolean SHOOTER_CUSTOM_PIDF_ENABLED = false;

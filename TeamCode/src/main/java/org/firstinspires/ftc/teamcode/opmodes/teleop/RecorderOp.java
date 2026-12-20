@@ -50,15 +50,27 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     }
 
     @Override protected Pose initialStartPose() {
+        return leftStartPose();
+    }
+
+    @Override protected Pose leftStartPose() {
         return blueAlliance
-                ? new Pose(Constants.BLUE_RECORDER_START_X, Constants.BLUE_RECORDER_START_Y,
-                        Math.toRadians(Constants.BLUE_RECORDER_START_HEADING_DEG))
-                : new Pose(Constants.RED_RECORDER_START_X, Constants.RED_RECORDER_START_Y,
-                        Math.toRadians(Constants.RED_RECORDER_START_HEADING_DEG));
+                ? new Pose(Constants.BLUE_RECORDER_LEFT_START_X, Constants.BLUE_RECORDER_LEFT_START_Y,
+                        Math.toRadians(Constants.BLUE_RECORDER_LEFT_HEADING_DEG))
+                : new Pose(Constants.RED_RECORDER_LEFT_START_X, Constants.RED_RECORDER_LEFT_START_Y,
+                        Math.toRadians(Constants.RED_RECORDER_LEFT_HEADING_DEG));
+    }
+
+    @Override protected Pose rightStartPose() {
+        return blueAlliance
+                ? new Pose(Constants.BLUE_RECORDER_RIGHT_START_X, Constants.BLUE_RECORDER_RIGHT_START_Y,
+                        Math.toRadians(Constants.BLUE_RECORDER_RIGHT_HEADING_DEG))
+                : new Pose(Constants.RED_RECORDER_RIGHT_START_X, Constants.RED_RECORDER_RIGHT_START_Y,
+                        Math.toRadians(Constants.RED_RECORDER_RIGHT_HEADING_DEG));
     }
 
     @Override protected String initialStartPoseName() {
-        return blueAlliance ? "Blue recorder constants" : "Red recorder constants";
+        return blueAlliance ? "Blue recorder left start" : "Red recorder left start";
     }
 
     @Override protected void onRobotInit() {

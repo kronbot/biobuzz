@@ -318,12 +318,12 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         telemetry.addLine("Limelight pipeline follows the aim basket");
     }
 
-    private static Pose leftStartPose() {
+    protected Pose leftStartPose() {
         return new Pose(Constants.LEFT_START_X, Constants.START_Y,
                 Math.toRadians(Constants.START_HEADING_DEG));
     }
 
-    private static Pose rightStartPose() {
+    protected Pose rightStartPose() {
         return new Pose(Constants.RIGHT_START_X, Constants.START_Y,
                 Math.toRadians(Constants.START_HEADING_DEG));
     }
