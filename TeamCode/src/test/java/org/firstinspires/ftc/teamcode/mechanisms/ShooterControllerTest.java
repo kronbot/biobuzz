@@ -108,6 +108,59 @@ public class ShooterControllerTest {
         assertFalse(shooter.isOn());
     }
 
+    @Test public void velocityToggleHoldsFixedTargetAndReturnsToLiveDistance() {
+        shooter.handleButtons(true, false, false, 100);
+        shooter.handleButtons(false, false, true, 200);
+        assertEquals(1750, command, 0);
+        shooter.handleButtons(false, false, false, 300);
+        shooter.update();
+        assertEquals(1750, command, 0);
+        shooter.handleButtons(false, false, true, 250);
+        assertEquals(1850, command, 0);
+        shooter.handleButtons(false, false, false, 100);
+        assertEquals(1000, command, 0);
+    }
+
+    @Test public void velocityToggleCannotStartShooterAndStopPreservesSelectedMode() {
+        shooter.handleButtons(false, false, true, 100);
+        assertFalse(shooter.isOn());
+        shooter.handleButtons(true, false, false, 100);
+        assertEquals(1000, command, 0);
+        shooter.handleButtons(false, false, true, 100);
+        assertEquals(1750, command, 0);
+        shooter.handleButtons(true, true, true, 200);
+        assertFalse(shooter.isOn());
+        assertEquals(0, command, 0);
+        shooter.handleButtons(true, false, false, 200);
+        assertEquals(1750, command, 0);
+        shooter.handleButtons(false, false, true, 200);
+        assertEquals(1500, command, 0);
+        shooter.turnOff();
+        shooter.handleButtons(true, false, false, 200);
+        assertEquals(1500, command, 0);
+    }
+
+    @Test public void initializationResetsSelectedModeToAutomatic() {
+        shooter.handleButtons(true, false, false, 100);
+        shooter.handleButtons(false, false, true, 100);
+        assertEquals(1750, command, 0);
+        shooter.initialize(hardware());
+        assertFalse(shooter.isOn());
+        shooter.handleButtons(true, false, false, 200);
+        assertEquals(1500, command, 0);
+    }
+
+    @Test public void fixedVelocityDoesNotDependOnPositionOrCalibration() {
+        shooter.handleButtons(true, false, false, 100);
+        shooter.handleButtons(false, false, true, 100);
+        Constants.SHOOTER_VELOCITY_1 = 0;
+        shooter.handleButtons(false, false, false, Double.NaN);
+        assertEquals(1750, command, 0);
+        shooter.handleButtons(false, false, true, Double.NaN);
+        assertFalse(shooter.isOn());
+        assertEquals(0, command, 0);
+    }
+
     @Test public void invalidPositionAndCalibrationCancelUntilNewCrossPress() {
         shooter.turnOn(100);
         shooter.handleButtons(false, false, Double.NaN);

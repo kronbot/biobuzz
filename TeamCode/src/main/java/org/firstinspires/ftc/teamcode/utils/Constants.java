@@ -79,6 +79,8 @@ public final class Constants {
 
 
     public static double INTAKE_POWER = 1;
+    public static double INTAKE_STANDBY_POWER = 0.35;
+
     // Sampled at each INIT. When false, no transfer hardware is looked up or commanded.
     // Enable only after adding a DcMotorEx named "transfer" to the active configuration.
     public static boolean TRANSFER_ENABLED = true;

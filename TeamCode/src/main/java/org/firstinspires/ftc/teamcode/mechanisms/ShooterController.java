@@ -13,13 +13,16 @@ import dev.nextftc.robot.Mechanism;
 
 /** The hub closes the velocity PIDF loop independently of the OpMode loop. */
 public class ShooterController implements Mechanism {
+    private static final double FIXED_VELOCITY = 1750;
     private DcMotorEx shooterMotor;
     private double targetVelocity;
     private boolean replayEnabled;
+    private boolean fixedVelocityMode;
     private double distanceCm = Double.NaN;
     private String status = "OFF";
 
     public void initialize(HardwareMap hardwareMap) {
+        fixedVelocityMode = false;
         distanceCm = Double.NaN;
         shooterMotor = hardwareMap.get(DcMotorEx.class, "shooter");
         turnOff();
@@ -115,9 +118,20 @@ public class ShooterController implements Mechanism {
     }
 
     public void handleButtons(boolean startPressed, boolean stopPressed, double distanceCm) {
+        handleButtons(startPressed, stopPressed, false, distanceCm);
+    }
+
+    public void handleButtons(boolean startPressed, boolean stopPressed,
+                              boolean toggleVelocityPressed, double distanceCm) {
         this.distanceCm = distanceCm;
         if (stopPressed) turnOff();
-        else if (startPressed || isOn()) turnOn(distanceCm);
+        else {
+            if (toggleVelocityPressed && isOn()) fixedVelocityMode = !fixedVelocityMode;
+            if (startPressed || isOn()) {
+                if (fixedVelocityMode) setTargetVelocity(FIXED_VELOCITY);
+                else turnOn(distanceCm);
+            }
+        }
     }
 
     public void update() {
@@ -165,6 +179,7 @@ public class ShooterController implements Mechanism {
         double velocityError = targetVelocity - actualVelocity;
         TelemetryManager panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
         panelsTelemetry.addData("Shooter Distance", distanceCm);
+        panelsTelemetry.addData("Shooter Velocity Mode", fixedVelocityMode ? "FIXED 1750" : "AUTO DISTANCE");
         panelsTelemetry.addData("Shooter Desired Velocity", targetVelocity);
         panelsTelemetry.addData("Shooter Actual Velocity", actualVelocity);
         panelsTelemetry.addData("Shooter Velocity Error", velocityError);
@@ -172,6 +187,7 @@ public class ShooterController implements Mechanism {
 
         telemetry.addLine("--- SHOOTER ---");
         telemetry.addData("Shooter status", status);
+        telemetry.addData("Shooter velocity mode", fixedVelocityMode ? "FIXED 1750" : "AUTO DISTANCE");
         if (!isCalibrationValid()) telemetry.addLine("Shooter distance/velocity calibration required");
         telemetry.addData("Shooter distance", "%.1f cm", distanceCm);
         telemetry.addData("Shooter target / measured", "%.1f / %.1f ticks/s",

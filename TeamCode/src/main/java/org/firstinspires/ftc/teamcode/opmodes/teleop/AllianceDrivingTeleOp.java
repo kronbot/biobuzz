@@ -138,7 +138,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         robot.drive.runManual(controls);
         robot.update();
         robot.shooter.handleButtons(controls.cross.justPressed(), controls.circle.isPressed(),
-                robot.drive.getSelectedAimDistanceCm());
+                controls.dpadRight.justPressed(), robot.drive.getSelectedAimDistanceCm());
         boolean feedingShooter = controls.rightTrigger.getValue() > 0.5
                 && robot.shooter.isOn();
         if (feedingShooter) robot.transfer.turnOn(false);
@@ -192,11 +192,11 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         } else if (controls.leftBumper.isPressed()) {
             robot.intake.turnOn(true);
             robot.transfer.turnOn(true);
-        } else if (controls.dpadDown.isPressed()) {
+        } else if (controls.square.isPressed()) {
             robot.intake.turnOn(false);
             robot.transfer.turnOff();
         } else {
-            robot.intake.turnOff();
+            robot.intake.standby(false);
             robot.transfer.turnOff();
         }
     }
@@ -304,6 +304,7 @@ public abstract class AllianceDrivingTeleOp extends NextOpMode {
         robot.drive.telemetry(telemetry);
         robot.shooter.telemetry(telemetry);
         telemetry.addLine("X: start shooter | O: stop shooter (wheel coasts)");
+        telemetry.addLine("D-pad right while shooter ON: toggle auto distance / fixed 1750 ticks/s");
         robot.intake.telemetry(telemetry);
         robot.transfer.telemetry(telemetry);
         robot.feeder.telemetry(telemetry);

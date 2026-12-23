@@ -37,6 +37,10 @@ public final class IntakeController implements Mechanism {
         on = false;
     }
 
+    public void standby(boolean reversed){
+        setPower(reversed ? -Constants.INTAKE_STANDBY_POWER : Constants.INTAKE_STANDBY_POWER);
+    }
+
     public void toggle(boolean reversed) {
         if (on) {
             turnOff();
