@@ -16,10 +16,13 @@ public final class RecordingFormat {
     public static final String WAIT_HEADER = LEGACY_HEADER + ",WaitForAprilTag";
     public static final String SHOOTER_HEADER = WAIT_HEADER + ",ShooterEnabled,ShooterTargetVelocity";
     public static final String HEADER = SHOOTER_HEADER + ",FeederPower";
+    /** Recording format used by the adaptive autonomous recorder. */
+    public static final String CHECKPOINT_HEADER = HEADER + ",CheckpointId";
     public static final int LEGACY_COLUMN_COUNT = 25;
     public static final int WAIT_COLUMN_COUNT = 26;
     public static final int SHOOTER_COLUMN_COUNT = 28;
     public static final int FEEDER_COLUMN_COUNT = 29;
+    public static final int CHECKPOINT_COLUMN_COUNT = 30;
     public static final int COLUMN_COUNT = FEEDER_COLUMN_COUNT;
     public static final int MODE_MANUAL = 0;
     public static final int MODE_FOLLOWING_PATH = 1;
@@ -58,7 +61,8 @@ public final class RecordingFormat {
     }
 
     public static void validateRow(String[] values, int expectedColumns) {
-        if ((expectedColumns != COLUMN_COUNT
+        if ((expectedColumns != CHECKPOINT_COLUMN_COUNT
+                && expectedColumns != COLUMN_COUNT
                 && expectedColumns != SHOOTER_COLUMN_COUNT
                 && expectedColumns != WAIT_COLUMN_COUNT
                 && expectedColumns != LEGACY_COLUMN_COUNT)
@@ -98,6 +102,12 @@ public final class RecordingFormat {
             }
             if (feederPower > 0 && !"1".equals(values[26])) {
                 throw new NumberFormatException("Forward feeder power requires ShooterEnabled=1");
+            }
+        }
+        if (expectedColumns == CHECKPOINT_COLUMN_COUNT) {
+            int checkpointId = Integer.parseInt(values[29]);
+            if (checkpointId < 0) {
+                throw new NumberFormatException("CheckpointId must be a non-negative integer");
             }
         }
     }

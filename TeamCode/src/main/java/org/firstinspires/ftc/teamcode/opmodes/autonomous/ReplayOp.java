@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 
 import org.firstinspires.ftc.teamcode.KronBot;
 import org.firstinspires.ftc.teamcode.mechanisms.ShooterController;
+import org.firstinspires.ftc.teamcode.mechanisms.LimelightController;
 import com.qualcomm.hardware.lynx.LynxModule;
 import org.firstinspires.ftc.teamcode.utils.Constants;
 import org.firstinspires.ftc.teamcode.utils.PoseStorage;
@@ -38,6 +39,13 @@ public abstract class ReplayOp extends LinearOpMode {
     private static final double MAX_VOLTAGE_SCALE = 1.10;
     private static final double VOLTAGE_REFRESH_SEC = 0.10;
     private static final double MIN_DT = 0.008;
+    private static final double CHECKPOINT_POSITION_TOLERANCE_IN = 3.0;
+    private static final double CHECKPOINT_HEADING_TOLERANCE_RAD = Math.toRadians(10.0);
+    private static final double SEGMENT_ENTRY_POSITION_TOLERANCE_IN = 5.0;
+    private static final double SEGMENT_ENTRY_HEADING_TOLERANCE_RAD = Math.toRadians(15.0);
+    private static final double HIVE_CHECK_TIMEOUT_SEC = 0.60;
+    private static final int REQUIRED_PRESENT_FRAMES = 2;
+    private static final int REQUIRED_ABSENT_FRAMES = 3;
     private final KronBot robot = new KronBot();
     private final boolean blueAlliance;
     private final String recordingFileName;
@@ -130,6 +138,12 @@ public abstract class ReplayOp extends LinearOpMode {
     }
 
     private void executeReplay() {
+        CheckpointPlan plan = new CheckpointPlan(frames);
+        if (plan.hasCheckpoints()) {
+            executeCheckpointReplay(plan);
+            return;
+        }
+
         RobotFrame first = frames.get(0);
         double firstTimestamp = first.timestamp;
         double replayDuration = duration();
@@ -354,6 +368,349 @@ public abstract class ReplayOp extends LinearOpMode {
         }
     }
 
+    private void executeCheckpointReplay(CheckpointPlan plan) {
+        replayTimer.reset();
+        List<CheckpointSegment> deferredCycles = new ArrayList<>();
+        Checkpoint firstCheckpoint = plan.checkpoint(0);
+        CheckpointSegment initialSegment = plan.initialSegment(frames);
+
+        if (!plan.hasLocalCycles()) {
+            telemetry.addData("Adaptive warning",
+                    "No same-pose checkpoint pairs; re-record each hive before/after the cycle");
+            telemetry.update();
+        }
+
+        // The initial range is only the approach to the first checkpoint. The
+        // first optional hive action is the same-pose segment after that
+        // checkpoint, so it must not be deferred here.
+        if (!playSegment(initialSegment.startFrame, initialSegment.endFrame,
+                "START -> CP" + firstCheckpoint.id)) return;
+
+        int logicalCheckpoint = 0;
+        while (opModeIsActive()) {
+            Checkpoint current = plan.checkpoint(logicalCheckpoint);
+
+            // The final checkpoint may be the return location for a deferred
+            // cycle. Fulfil it before ending the replay when the hive is now
+            // available.
+            if (logicalCheckpoint == plan.checkpointCount() - 1) {
+                CheckpointSegment deferred;
+                while ((deferred = findDeferredCycle(deferredCycles, logicalCheckpoint,
+                        current)) != null) {
+                    if (canEnterAdaptiveSegment(deferred)
+                            && checkHive(current.frame) == HiveCheck.PRESENT) {
+                        deferredCycles.remove(deferred);
+                        if (!playSegment(deferred.startFrame, deferred.endFrame,
+                                "DEFERRED CP" + deferred.startId + " -> CP" + deferred.endId)) {
+                            return;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                playSegment(current.frameIndex, frames.size() - 1,
+                        "CP" + current.id + " -> END");
+                return;
+            }
+
+            // A deferred cycle is eligible only after its original end
+            // checkpoint. This prevents a skipped CP1 -> CP2 action from being
+            // reconsidered immediately at CP2, which has the same pose.
+            CheckpointSegment deferred = findDeferredCycle(deferredCycles, logicalCheckpoint,
+                    current);
+            if (deferred != null) {
+                HiveCheck hiveCheck = checkHive(current.frame);
+                if (hiveCheck == HiveCheck.PRESENT && canEnterAdaptiveSegment(deferred)) {
+                    deferredCycles.remove(deferred);
+                    telemetry.addData("Adaptive decision", "HIVE PRESENT - RUN DEFERRED CYCLE");
+                    telemetry.addData("Logical checkpoint", current.id);
+                    telemetry.addData("Selected segment", deferred.label());
+                    telemetry.update();
+                    if (!playSegment(deferred.startFrame, deferred.endFrame, deferred.label())) return;
+                }
+            }
+
+            CheckpointSegment localCycle = plan.localCycle(logicalCheckpoint);
+            if (localCycle != null) {
+                HiveCheck hiveCheck = checkHive(current.frame);
+                if (hiveCheck == HiveCheck.ABSENT && canEnterAdaptiveSegment(localCycle)) {
+                    deferredCycles.add(localCycle);
+                    telemetry.addData("Adaptive decision", "HIVE ABSENT - DEFER LOCAL CYCLE");
+                    telemetry.addData("Logical checkpoint", current.id);
+                    telemetry.addData("Selected segment", "SKIPPED " + localCycle.label());
+                    telemetry.update();
+                    logicalCheckpoint = localCycle.endCheckpoint;
+                    continue;
+                }
+
+                telemetry.addData("Adaptive decision", hiveCheck == HiveCheck.PRESENT
+                        ? "HIVE PRESENT - RUN LOCAL CYCLE"
+                        : "CAMERA UNAVAILABLE - RUN LOCAL CYCLE");
+                telemetry.addData("Logical checkpoint", current.id);
+                telemetry.addData("Selected segment", localCycle.label());
+                telemetry.update();
+                if (!playSegment(localCycle.startFrame, localCycle.endFrame,
+                        localCycle.label())) return;
+                logicalCheckpoint = localCycle.endCheckpoint;
+                continue;
+            }
+
+            // No local action is attached to this checkpoint, so continue to
+            // the next recorded location without changing the route.
+            CheckpointSegment selected = plan.sequential(logicalCheckpoint);
+            telemetry.addData("Adaptive decision", "NO LOCAL CYCLE - FOLLOW RECORDING");
+            telemetry.addData("Logical checkpoint", current.id);
+            telemetry.addData("Selected segment", selected.label());
+            telemetry.update();
+            if (!playSegment(selected.startFrame, selected.endFrame, selected.label())) return;
+            logicalCheckpoint = selected.endCheckpoint;
+        }
+    }
+
+    private CheckpointSegment findDeferredCycle(List<CheckpointSegment> deferredCycles,
+                                                int logicalCheckpoint, Checkpoint current) {
+        for (CheckpointSegment deferred : deferredCycles) {
+            if (logicalCheckpoint <= deferred.endCheckpoint) continue;
+            RobotFrame start = frames.get(deferred.startFrame);
+            if (sameCheckpointPose(start, current.frame)) return deferred;
+        }
+        return null;
+    }
+
+    /** Replays one recorded trajectory segment using the current mechanism set. */
+    private boolean playSegment(int startFrame, int endFrame, String segmentName) {
+        if (startFrame < 0 || endFrame < startFrame || endFrame >= frames.size()) {
+            throw new IllegalArgumentException("Invalid replay frame range "
+                    + startFrame + ".." + endFrame);
+        }
+
+        RobotFrame first = frames.get(startFrame);
+        double segmentDuration = frames.get(endFrame).timestamp - first.timestamp;
+        double segmentWallStart = replayTimer.seconds();
+        int frameIndex = startFrame;
+        double previousLoopTime = 0;
+        double previousHeading = robot.follower.getPose().getHeading();
+        double filteredVelocityErrorX = 0;
+        double filteredVelocityErrorY = 0;
+        double filteredOmegaError = 0;
+        double peakPositionError = 0;
+        double meanPositionError = 0;
+        double ticks = 0;
+        lastVoltageReadTime = -10;
+        robot.follower.startTeleopDrive(true);
+        applyShooterFrame(robot.shooter, first, false);
+
+        while (opModeIsActive()) {
+            double now = replayTimer.seconds() - segmentWallStart;
+            double targetTimestamp = first.timestamp + Math.min(now, segmentDuration);
+            while (frameIndex < endFrame
+                    && frames.get(frameIndex + 1).timestamp <= targetTimestamp) {
+                RobotFrame next = frames.get(++frameIndex);
+                if (next.poseReset) {
+                    robot.setPose(new Pose(next.x, next.y, next.heading));
+                    previousLoopTime = 0;
+                    filteredVelocityErrorX = 0;
+                    filteredVelocityErrorY = 0;
+                    filteredOmegaError = 0;
+                }
+                applyShooterFrame(robot.shooter, next, false);
+            }
+
+            RobotFrame a = frames.get(frameIndex);
+            RobotFrame b = frameIndex < endFrame ? frames.get(frameIndex + 1) : a;
+            double interpolation = b.poseReset || b.checkpointId > 0
+                    ? 0 : interpolationAmount(a, b, targetTimestamp);
+            double targetX = lerp(a.x, b.x, interpolation);
+            double targetY = lerp(a.y, b.y, interpolation);
+            double targetHeading = lerpAngle(a.heading, b.heading, interpolation);
+            double targetVelocityX = lerp(a.velocityX, b.velocityX, interpolation);
+            double targetVelocityY = lerp(a.velocityY, b.velocityY, interpolation);
+            double targetOmega = lerp(a.angularVelocity, b.angularVelocity, interpolation);
+
+            refreshVoltage(now);
+            double recordedVoltage = lerp(a.voltage, b.voltage, interpolation);
+            double voltageScale = currentVoltage > 1 && recordedVoltage > 1
+                    ? Range.clip(recordedVoltage / currentVoltage,
+                    MIN_VOLTAGE_SCALE, MAX_VOLTAGE_SCALE) : 1.0;
+            DriveCommand feedforward = interpolateFeedforward(a, b, interpolation);
+            boolean manualDrive = a.driveMode == MODE_MANUAL;
+            boolean fieldCentric = manualDrive && a.fieldCentric;
+            boolean aimingAtTarget = a.aimingAtTarget;
+            feedforward.scale(voltageScale);
+
+            Pose currentPose = robot.follower.getPose();
+            Vector currentVelocity = robot.follower.getVelocity();
+            double currentHeading = currentPose.getHeading();
+            double dt = previousLoopTime > 0
+                    ? Math.max(now - previousLoopTime, MIN_DT) : MIN_DT;
+            double errorFieldX = targetX - currentPose.getX();
+            double errorFieldY = targetY - currentPose.getY();
+            double headingError = normalizeAngle(targetHeading - currentHeading);
+            double velocityErrorX = targetVelocityX - currentVelocity.getXComponent();
+            double velocityErrorY = targetVelocityY - currentVelocity.getYComponent();
+            double actualOmega = previousLoopTime > 0
+                    ? normalizeAngle(currentHeading - previousHeading) / dt : targetOmega;
+            double omegaError = targetOmega - actualOmega;
+            filteredVelocityErrorX += VELOCITY_FILTER_ALPHA
+                    * (velocityErrorX - filteredVelocityErrorX);
+            filteredVelocityErrorY += VELOCITY_FILTER_ALPHA
+                    * (velocityErrorY - filteredVelocityErrorY);
+            filteredOmegaError += VELOCITY_FILTER_ALPHA
+                    * (omegaError - filteredOmegaError);
+
+            double correctionFieldX = errorFieldX * TRANSLATION_KP
+                    + filteredVelocityErrorX * TRANSLATION_KD;
+            double correctionFieldY = errorFieldY * TRANSLATION_KP
+                    + filteredVelocityErrorY * TRANSLATION_KD;
+            double cosHeading = Math.cos(currentHeading);
+            double sinHeading = Math.sin(currentHeading);
+            double correctionForward = cosHeading * correctionFieldX
+                    + sinHeading * correctionFieldY;
+            double correctionStrafe = -sinHeading * correctionFieldX
+                    + cosHeading * correctionFieldY;
+            double correctionMagnitude = Math.hypot(correctionForward, correctionStrafe);
+            if (correctionMagnitude > MAX_TRANSLATION_CORRECTION) {
+                double correctionScale = MAX_TRANSLATION_CORRECTION / correctionMagnitude;
+                correctionForward *= correctionScale;
+                correctionStrafe *= correctionScale;
+                correctionFieldX *= correctionScale;
+                correctionFieldY *= correctionScale;
+            }
+            double correctionTurn = Range.clip(
+                    headingError * ROTATION_KP + filteredOmegaError * ROTATION_KD,
+                    -MAX_ROTATION_CORRECTION, MAX_ROTATION_CORRECTION);
+            double commandForward = feedforward.forward
+                    + (fieldCentric ? correctionFieldX : correctionForward);
+            double commandStrafe = feedforward.strafe
+                    + (fieldCentric ? correctionFieldY : correctionStrafe);
+            if (aimingAtTarget) {
+                int pipeline = robot.drive.isUsingFirstAimTarget()
+                        ? (blueAlliance ? Constants.LIMELIGHT_BLUE_1_PIPELINE : Constants.LIMELIGHT_RED_1_PIPELINE)
+                        : (blueAlliance ? Constants.LIMELIGHT_BLUE_2_PIPELINE : Constants.LIMELIGHT_RED_2_PIPELINE);
+                robot.vision.selectPipeline(pipeline);
+                robot.drive.startAiming();
+            } else {
+                robot.drive.stopAiming();
+                robot.vision.selectPipeline(a.aimPipeline);
+            }
+            double commandTurn = selectReplayTurn(aimingAtTarget,
+                    aimingAtTarget ? robot.drive.getAimTurn() : 0,
+                    feedforward.turn, correctionTurn);
+            double translationMagnitude = Math.hypot(commandForward, commandStrafe);
+            if (translationMagnitude > 1) {
+                commandForward /= translationMagnitude;
+                commandStrafe /= translationMagnitude;
+            }
+
+            robot.intake.setPower(a.intakePower);
+            robot.transfer.setPower(a.transferPower);
+            robot.feeder.setReplayPower(a.feederPower, robot.shooter.isOn());
+            robot.follower.setTeleOpDrive(
+                    commandForward, commandStrafe, commandTurn, !fieldCentric);
+            robot.update();
+            ticks++;
+
+            double positionError = Math.hypot(errorFieldX, errorFieldY);
+            meanPositionError += positionError;
+            peakPositionError = Math.max(peakPositionError, positionError);
+            telemetry.addData("Replay segment", segmentName);
+            telemetry.addData("Segment time", "%.2f / %.2f s", now, segmentDuration);
+            telemetry.addData("Match time", "%.2f s", replayTimer.seconds());
+            if (recordingWarning != null) telemetry.addData("Recording warning", recordingWarning);
+            telemetry.addData("Frame", "%d..%d / %d", startFrame + 1, frameIndex + 1, endFrame + 1);
+            telemetry.addData("Recorded mode", modeName(a.driveMode));
+            telemetry.addData("Drive frame", fieldCentric ? "Field centric" : "Robot centric");
+            telemetry.addData("Target lock", targetLockName(a));
+            telemetry.addData("Pose reset", a.poseReset);
+            robot.shooter.telemetry(telemetry);
+            if (aimingAtTarget) robot.drive.telemetry(telemetry);
+            telemetry.addData("Intake / transfer / feeder", "%.2f / %.2f / %.2f",
+                    a.intakePower, a.transferPower, a.feederPower);
+            telemetry.addData("Position error", "%.2f in", positionError);
+            telemetry.addData("Mean error", "%.2f in", meanPositionError / ticks);
+            telemetry.addData("Peak error", "%.2f in", peakPositionError);
+            telemetry.addData("Heading error", "%.1f deg",
+                    Math.toDegrees(Math.abs(headingError)));
+            telemetry.addData("Feedforward", "%.2f  %.2f  %.2f",
+                    feedforward.forward, feedforward.strafe, feedforward.turn);
+            telemetry.addData("Command", "%.2f  %.2f  %.2f",
+                    commandForward, commandStrafe, commandTurn);
+            telemetry.update();
+
+            previousHeading = currentHeading;
+            previousLoopTime = now;
+            if (frameIndex == endFrame && now >= segmentDuration) return true;
+            idle();
+        }
+        return false;
+    }
+
+    private HiveCheck checkHive(RobotFrame checkpointFrame) {
+        robot.drive.stopAiming();
+        robot.drive.stop();
+        robot.follower.getDrivetrain().startTeleopDrive(true);
+        robot.intake.turnOff();
+        robot.transfer.turnOff();
+        robot.feeder.turnOff();
+        robot.shooter.turnOff();
+
+        int pipeline = waitPipeline(checkpointFrame);
+        robot.vision.selectPipeline(pipeline);
+        double start = replayTimer.seconds();
+        long lastCameraFrame = Long.MIN_VALUE;
+        int presentFrames = 0;
+        int absentFrames = 0;
+        HiveCheck result = HiveCheck.UNAVAILABLE;
+        while (opModeIsActive() && replayTimer.seconds() - start < HIVE_CHECK_TIMEOUT_SEC) {
+            robot.follower.updatePose();
+            robot.shooter.observeDistance(robot.drive.getSelectedAimDistanceCm());
+            robot.shooter.update();
+            LimelightController.AprilTagObservation observation =
+                    robot.vision.observeAprilTag(pipeline);
+            if (observation.frameTimestampMillis != lastCameraFrame
+                    && observation.frameTimestampMillis >= 0) {
+                lastCameraFrame = observation.frameTimestampMillis;
+                if (observation.status == LimelightController.AprilTagStatus.PRESENT) {
+                    presentFrames++;
+                    absentFrames = 0;
+                } else if (observation.status == LimelightController.AprilTagStatus.ABSENT) {
+                    absentFrames++;
+                    presentFrames = 0;
+                }
+            }
+            if (presentFrames >= REQUIRED_PRESENT_FRAMES) {
+                result = HiveCheck.PRESENT;
+                break;
+            }
+            if (absentFrames >= REQUIRED_ABSENT_FRAMES) {
+                result = HiveCheck.ABSENT;
+                break;
+            }
+            telemetry.addData("Replay", "CHECKING HIVE");
+            telemetry.addData("Checkpoint pipeline", pipeline);
+            telemetry.addData("Present / absent frames", "%d / %d", presentFrames, absentFrames);
+            telemetry.addData("Check time", "%.2f / %.2f s",
+                    replayTimer.seconds() - start, HIVE_CHECK_TIMEOUT_SEC);
+            telemetry.update();
+            idle();
+        }
+        if (result == HiveCheck.UNAVAILABLE) {
+            if (presentFrames > 0) result = HiveCheck.PRESENT;
+            else if (absentFrames > 0) result = HiveCheck.ABSENT;
+        }
+        robot.follower.startTeleopDrive(true);
+        return result;
+    }
+
+    private boolean canEnterAdaptiveSegment(CheckpointSegment segment) {
+        RobotFrame target = frames.get(segment.startFrame);
+        Pose current = robot.follower.getPose();
+        return Math.hypot(target.x - current.getX(), target.y - current.getY())
+                <= SEGMENT_ENTRY_POSITION_TOLERANCE_IN
+                && Math.abs(normalizeAngle(target.heading - current.getHeading()))
+                <= SEGMENT_ENTRY_HEADING_TOLERANCE_RAD;
+    }
+
     static void applyShooterFrame(ShooterController shooter, RobotFrame frame, boolean waiting) {
         // A marker's commands execute only after its wait. Earlier transitions must not be skipped.
         if (!waiting) {
@@ -394,8 +751,12 @@ public abstract class ReplayOp extends LinearOpMode {
             }
 
             int expectedColumns;
+            boolean checkpointFormat = false;
             if (RecordingFormat.HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.COLUMN_COUNT;
+            } else if (RecordingFormat.CHECKPOINT_HEADER.equals(header)) {
+                expectedColumns = RecordingFormat.CHECKPOINT_COLUMN_COUNT;
+                checkpointFormat = true;
             } else if (RecordingFormat.SHOOTER_HEADER.equals(header)) {
                 expectedColumns = RecordingFormat.SHOOTER_COLUMN_COUNT;
             } else if (RecordingFormat.WAIT_HEADER.equals(header)) {
@@ -408,6 +769,7 @@ public abstract class ReplayOp extends LinearOpMode {
 
             String line;
             int lineNumber = 1;
+            int lastCheckpointId = 0;
             while ((line = reader.readLine()) != null) {
                 lineNumber++;
                 if (line.trim().isEmpty()) {
@@ -421,7 +783,9 @@ public abstract class ReplayOp extends LinearOpMode {
                 try {
                     String[] values = line.split(",", -1);
                     RecordingFormat.validateRow(values, expectedColumns);
-                    frame = new RobotFrame(values);
+                    int checkpointId = checkpointFormat
+                            ? Integer.parseInt(values[29]) : 0;
+                    frame = new RobotFrame(values, checkpointId);
                 } catch (NumberFormatException e) {
                     invalidFinalRow = new IOException("Invalid CSV line " + lineNumber
                             + ": " + e.getMessage(), e);
@@ -429,6 +793,14 @@ public abstract class ReplayOp extends LinearOpMode {
                 }
                 // These errors must never be hidden, even on the final row.
                 validateFrame(frame, lineNumber, frames);
+                if (frame.checkpointId > 0) {
+                    if (frame.checkpointId != lastCheckpointId + 1) {
+                        throw new IOException("Checkpoint IDs must be sequential; expected "
+                                + (lastCheckpointId + 1) + " on CSV line " + lineNumber
+                                + ", got " + frame.checkpointId);
+                    }
+                    lastCheckpointId = frame.checkpointId;
+                }
                 if (frame.aimingAtBlue != expectedBlue) {
                     throw new IOException("Recording belongs to the other alliance, line " + lineNumber);
                 }
@@ -472,7 +844,8 @@ public abstract class ReplayOp extends LinearOpMode {
         if (a.driveMode != b.driveMode
                 || a.fieldCentric != b.fieldCentric
                 || a.aimingAtTarget != b.aimingAtTarget
-                || a.aimingAtBlue != b.aimingAtBlue || b.poseReset || b.waitForAprilTag) {
+                || a.aimingAtBlue != b.aimingAtBlue || b.poseReset
+                || b.waitForAprilTag || b.checkpointId > 0) {
             return commandA;
         }
 
@@ -557,6 +930,113 @@ public abstract class ReplayOp extends LinearOpMode {
         return angle;
     }
 
+    private static boolean sameCheckpointPose(RobotFrame a, RobotFrame b) {
+        return Math.hypot(a.x - b.x, a.y - b.y) <= CHECKPOINT_POSITION_TOLERANCE_IN
+                && Math.abs(normalizeAngle(a.heading - b.heading))
+                <= CHECKPOINT_HEADING_TOLERANCE_RAD;
+    }
+
+    private enum HiveCheck {
+        PRESENT,
+        ABSENT,
+        UNAVAILABLE
+    }
+
+    static final class Checkpoint {
+        final int id;
+        final int frameIndex;
+        final RobotFrame frame;
+
+        Checkpoint(int id, int frameIndex, RobotFrame frame) {
+            this.id = id;
+            this.frameIndex = frameIndex;
+            this.frame = frame;
+        }
+    }
+
+    static final class CheckpointSegment {
+        final int startCheckpoint;
+        final int endCheckpoint;
+        final int startFrame;
+        final int endFrame;
+        final int startId;
+        final int endId;
+
+        CheckpointSegment(int startCheckpoint, int endCheckpoint,
+                          Checkpoint start, Checkpoint end) {
+            this.startCheckpoint = startCheckpoint;
+            this.endCheckpoint = endCheckpoint;
+            startFrame = start.frameIndex;
+            endFrame = end.frameIndex;
+            startId = start.id;
+            endId = end.id;
+        }
+
+        String label() {
+            return "CP" + startId + " -> CP" + endId;
+        }
+    }
+
+    /** Derives reusable child segments from the numbered checkpoint recording. */
+    static final class CheckpointPlan {
+        private final List<Checkpoint> checkpoints = new ArrayList<>();
+
+        CheckpointPlan(List<RobotFrame> frames) {
+            for (int i = 0; i < frames.size(); i++) {
+                RobotFrame frame = frames.get(i);
+                if (frame.checkpointId > 0) {
+                    checkpoints.add(new Checkpoint(frame.checkpointId, i, frame));
+                }
+            }
+        }
+
+        boolean hasCheckpoints() { return !checkpoints.isEmpty(); }
+        int checkpointCount() { return checkpoints.size(); }
+        Checkpoint checkpoint(int index) { return checkpoints.get(index); }
+
+        boolean hasLocalCycles() {
+            for (int i = 0; i < checkpoints.size() - 1; i++) {
+                if (sameCheckpointPose(checkpoints.get(i).frame, checkpoints.get(i + 1).frame)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        CheckpointSegment initialSegment(List<RobotFrame> frames) {
+            Checkpoint first = checkpoints.get(0);
+            Checkpoint start = new Checkpoint(0, 0, frames.get(0));
+            return new CheckpointSegment(-1, 0, start, first);
+        }
+
+        CheckpointSegment localCycle(int logicalCheckpoint) {
+            CheckpointSegment segment = segment(logicalCheckpoint);
+            return sameCheckpointPose(
+                    checkpoints.get(segment.startCheckpoint).frame,
+                    checkpoints.get(segment.endCheckpoint).frame) ? segment : null;
+        }
+
+        CheckpointSegment sequential(int logicalCheckpoint) {
+            return segment(logicalCheckpoint);
+        }
+
+        boolean nextLeavesCurrentPosition(int logicalCheckpoint) {
+            CheckpointSegment next = segment(logicalCheckpoint);
+            return !sameCheckpointPose(
+                    checkpoints.get(next.startCheckpoint).frame,
+                    checkpoints.get(next.endCheckpoint).frame);
+        }
+
+        private CheckpointSegment segment(int startCheckpoint) {
+            if (startCheckpoint < 0 || startCheckpoint >= checkpoints.size() - 1) {
+                throw new IllegalArgumentException("Checkpoint segment has no successor: "
+                        + startCheckpoint);
+            }
+            return new CheckpointSegment(startCheckpoint, startCheckpoint + 1,
+                    checkpoints.get(startCheckpoint), checkpoints.get(startCheckpoint + 1));
+        }
+    }
+
     private static final class DriveCommand {
         double forward;
         double strafe;
@@ -605,8 +1085,13 @@ public abstract class ReplayOp extends LinearOpMode {
         final boolean shooterEnabled;
         final double shooterTargetVelocity;
         final double feederPower;
+        final int checkpointId;
 
         RobotFrame(String[] values) {
+            this(values, 0);
+        }
+
+        RobotFrame(String[] values, int checkpointId) {
             RecordingFormat.validateRow(values, values.length);
             timestamp = Double.parseDouble(values[0]);
             leftRearPower = Double.parseDouble(values[1]);
@@ -638,6 +1123,7 @@ public abstract class ReplayOp extends LinearOpMode {
             shooterTargetVelocity = shooterEnabled ? Double.parseDouble(values[27]) : 0;
             feederPower = values.length >= RecordingFormat.FEEDER_COLUMN_COUNT
                     ? Double.parseDouble(values[28]) : 0;
+            this.checkpointId = checkpointId;
         }
 
         DriveCommand feedforward() {

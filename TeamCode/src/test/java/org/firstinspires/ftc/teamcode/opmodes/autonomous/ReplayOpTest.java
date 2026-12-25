@@ -241,6 +241,10 @@ public class ReplayOpTest {
                 + "," + feederPower;
     }
 
+    private String checkpointRow(double time, int checkpointId) {
+        return shooterRow(time, false, 0, false, false) + "," + checkpointId;
+    }
+
     @Test public void loads29ColumnMotorSetpointsAndLeavesLegacyMechanismsOff() throws Exception {
         File file = write(RecordingFormat.HEADER,
                 shooterRow(0, false, 0, false, false),
@@ -352,6 +356,61 @@ public class ReplayOpTest {
         assertEquals(0, ReplayOp.selectReplayTurn(true, 0, 0.5, 0.3), 0);
         assertEquals(0.8, ReplayOp.selectReplayTurn(false, -0.4, 0.5, 0.3), 1e-9);
         assertEquals(1, ReplayOp.selectReplayTurn(false, 0, 0.9, 0.3), 0);
+    }
+
+    @Test public void loadsCheckpointRecordingsWithCurrentMechanismFields() throws Exception {
+        File file = write(RecordingFormat.CHECKPOINT_HEADER,
+                checkpointRow(0, 1), checkpointRow(1, 0), checkpointRow(2, 2));
+        List<ReplayOp.RobotFrame> frames = ReplayOp.loadRecording(file, true, false);
+        assertEquals(1, frames.get(0).checkpointId);
+        assertEquals(0, frames.get(1).checkpointId);
+        assertEquals(2, frames.get(2).checkpointId);
+        assertEquals(RecordingFormat.CHECKPOINT_COLUMN_COUNT,
+                RecordingFormat.CHECKPOINT_HEADER.split(",").length);
+    }
+
+    @Test public void rejectsNonSequentialCheckpointIds() throws Exception {
+        File file = write(RecordingFormat.CHECKPOINT_HEADER,
+                checkpointRow(0, 1), checkpointRow(1, 3));
+        assertThrows(IOException.class, () -> ReplayOp.loadRecording(file, true, false));
+    }
+
+    @Test public void checkpointPlanFindsReturnCyclesAndNextSwitch() {
+        String[] first = checkpointRow(0, 1).split(",");
+        String[] second = checkpointRow(1, 2).split(",");
+        String[] third = checkpointRow(2, 3).split(",");
+        second[5] = "20";
+        second[6] = "9";
+        third[5] = "9";
+        third[6] = "9";
+        List<ReplayOp.RobotFrame> frames = java.util.Arrays.asList(
+                new ReplayOp.RobotFrame(first, 1),
+                new ReplayOp.RobotFrame(second, 2),
+                new ReplayOp.RobotFrame(third, 3));
+        ReplayOp.CheckpointPlan plan = new ReplayOp.CheckpointPlan(frames);
+        assertTrue(plan.hasCheckpoints());
+        assertEquals(3, plan.checkpointCount());
+        assertTrue(plan.nextLeavesCurrentPosition(0));
+        assertEquals(1, plan.sequential(0).startId);
+    }
+
+    @Test public void checkpointPlanIdentifiesADeferredLocalCycle() {
+        String[] before = checkpointRow(0, 1).split(",");
+        String[] after = checkpointRow(1, 2).split(",");
+        String[] nextHive = checkpointRow(2, 3).split(",");
+        after[5] = "9";
+        after[6] = "9";
+        nextHive[5] = "20";
+        nextHive[6] = "9";
+        ReplayOp.CheckpointPlan plan = new ReplayOp.CheckpointPlan(java.util.Arrays.asList(
+                new ReplayOp.RobotFrame(before, 1),
+                new ReplayOp.RobotFrame(after, 2),
+                new ReplayOp.RobotFrame(nextHive, 3)));
+        assertTrue(plan.hasLocalCycles());
+        assertNotNull(plan.localCycle(0));
+        assertFalse(plan.nextLeavesCurrentPosition(0));
+        assertEquals(1, plan.localCycle(0).startId);
+        assertEquals(2, plan.localCycle(0).endId);
     }
 
     @Test public void rejectsCheckpointHeadersInsteadOfInterpretingThemAsWaitMarkers() throws Exception {

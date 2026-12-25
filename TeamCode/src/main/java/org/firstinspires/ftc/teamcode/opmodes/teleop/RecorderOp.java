@@ -38,7 +38,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
     private double lastShooterVelocity;
     private boolean started;
     private int frameCount;
-    private int waitPointCount;
+    private int checkpointCount;
 
     protected RecorderOp(KronBot robot, boolean blueAlliance) {
         this(robot, blueAlliance, null);
@@ -102,7 +102,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
             }
             // Write the final CSV directly. No temporary file or rename at STOP.
             dataRecorder = new BufferedWriter(new FileWriter(file), 32 * 1024);
-            dataRecorder.write(RecordingFormat.HEADER + "\n");
+            dataRecorder.write(RecordingFormat.CHECKPOINT_HEADER + "\n");
             dataRecorder.flush();
         } catch (IOException e) {
             handleRecordingError(e);
@@ -116,20 +116,21 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
         started = true;
         recordTimer.reset();
         lastRecordTime = 0;
-        recordFrame(0, true, false);
+        recordFrame(0, true, 0);
     }
 
     @Override protected void onRobotUpdated() {
-        boolean waitPressed = controls.rightStickButton.justPressed();
+        boolean checkpointPressed = controls.rightStickButton.justPressed();
+        int checkpointId = checkpointPressed ? ++checkpointCount : 0;
         boolean importantEvent = controls.triangle.justPressed()
                 || controls.leftStickButton.justPressed()
-                || waitPressed
+                || checkpointPressed
                 || robot.drive.isAiming() != lastAiming
                 || robot.shooter.getTargetVelocity() != lastShooterVelocity
                 || robot.intake.getPower() != lastIntakePower
                 || robot.transfer.getPower() != lastTransferPower
                 || robot.feeder.getPower() != lastFeederPower;
-        recordFrame(recordTimer.seconds(), importantEvent, waitPressed);
+        recordFrame(recordTimer.seconds(), importantEvent, checkpointId);
     }
 
     @Override protected void onRobotLoop() {
@@ -141,8 +142,8 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
                 : (started ? (dataRecorder == null ? "SAVED" : "ACTIVE") : "READY"));
         telemetry.addData("Recording file", recordingFilePath);
         telemetry.addData("Recorded frames", frameCount);
-        telemetry.addData("AprilTag wait points", waitPointCount);
-        telemetry.addLine("R3: mark AprilTag wait for replay (driving continues while recording)");
+        telemetry.addData("Checkpoints", checkpointCount);
+        telemetry.addLine("R3 at arrival before cycle, then after cycle for adaptive skip");
         if (recordingError != null) telemetry.addData("Recording error", recordingError);
     }
 
@@ -153,7 +154,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
         telemetry.update();
     }
 
-    private void recordFrame(double sampleTime, boolean force, boolean waitForAprilTag) {
+    private void recordFrame(double sampleTime, boolean force, int checkpointId) {
         if (dataRecorder == null) return;
         if (!force && sampleTime - lastRecordTime < RECORD_INTERVAL_SEC) return;
         boolean manual = robot.drive.isManual();
@@ -169,7 +170,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
             String row = String.format(Locale.US,
                     "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,"
                             + "%.4f,%.4f,%.4f,%d,%d,%d,%.4f,%.4f,%.4f,%d,%d,%d,"
-                            + "%.4f,%.4f,%d,%d,%d,%d,%.6f,%.4f\n",
+                            + "%.4f,%.4f,%d,%d,%d,%d,%.6f,%.4f,%d\n",
                     sampleTime, leftRear.getPower(), rightRear.getPower(),
                     leftFront.getPower(), rightFront.getPower(),
                     pose.getX(), pose.getY(), pose.getHeading(),
@@ -183,11 +184,12 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
                     robot.drive.isFieldCentric() ? 1 : 0, robot.drive.isAiming() ? 1 : 0,
                     blueAlliance ? 1 : 0, intakePower, transferPower,
                     robot.vision.getSelectedPipeline(), controls.leftStickButton.justPressed() ? 1 : 0,
-                    waitForAprilTag ? 1 : 0, robot.shooter.isOn() ? 1 : 0,
-                    robot.shooter.getTargetVelocity(), feederPower);
+                    0, robot.shooter.isOn() ? 1 : 0,
+                    robot.shooter.getTargetVelocity(), feederPower, checkpointId);
             // Reject invalid sensor values before they can become the final row in the CSV.
             try {
-                RecordingFormat.validateRow(row.trim().split(",", -1));
+                RecordingFormat.validateRow(row.trim().split(",", -1),
+                        RecordingFormat.CHECKPOINT_COLUMN_COUNT);
             } catch (NumberFormatException invalidFrame) {
                 throw new IOException("Invalid recording frame: " + invalidFrame.getMessage(), invalidFrame);
             }
@@ -199,7 +201,7 @@ public abstract class RecorderOp extends AllianceDrivingTeleOp {
             lastAiming = robot.drive.isAiming();
             lastShooterVelocity = robot.shooter.getTargetVelocity();
             frameCount++;
-            if (waitForAprilTag) waitPointCount++;
+            if (checkpointId > 0) checkpointCount = Math.max(checkpointCount, checkpointId);
             if (force || sampleTime - lastFlushTime >= 0.5) {
                 dataRecorder.flush();
                 lastFlushTime = sampleTime;
